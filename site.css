@@ -12,7 +12,7 @@ img{max-width:100%}
 .home #top>canvas:first-of-type{object-fit:fill!important}
 .home section.hero{height:auto!important;min-height:800px}
 .home #services{width:100%!important;max-width:1280px;height:auto!important;min-height:687px;margin:0 auto}
-.home #work{flex:1 1 0!important;width:auto!important;min-width:0;max-width:740px}
+.home #work{flex:1 1 0!important;width:auto!important;min-width:0;max-width:880px}
 .home #work canvas{width:100%!important;height:auto!important;aspect-ratio:1050/930}
 .home #areas{width:100%!important;max-width:1280px;height:auto!important;min-height:600px;margin:0 auto}
 .home footer{max-width:1280px;margin:0 auto}
@@ -30,21 +30,23 @@ img{max-width:100%}
  .home #services>div:last-child{max-width:640px!important;width:100%;margin:0 auto;flex:none!important}
 }
 
+.brk{display:none}
 @media (max-width:760px){
+ .brk{display:inline}
  nav.top{display:flex!important;align-items:center!important;justify-content:space-between;gap:12px!important;padding:16px 16px 4px!important}
  nav.top img{width:76px!important}
  nav.top>div a{padding:0 12px!important}
  nav.top>span{display:none}
 
  .home section.hero{min-height:0}
- .home section.hero>canvas{height:220px!important;object-fit:cover!important}
+ .home section.hero>canvas{height:240px!important;object-fit:cover!important;margin-bottom:-30px}
  .home section.hero>div{padding:40px 20px 48px!important;transform:none!important;align-items:center!important;text-align:center!important}
  .home .headline{font-size:34px!important}
  .home #areas{padding:48px 20px!important}
  .home #services{padding-top:8px!important}
  .home #work canvas{aspect-ratio:1050/780!important;object-fit:cover}
  .mika .controls .hint{flex-basis:100%;text-align:center}
- .home .card{height:230px!important;flex-basis:100%!important}
+ .home .card{height:170px!important;flex-basis:100%!important}
  .home footer{padding:40px 20px 24px!important}
 
  .mika h1{font-size:44px!important}
