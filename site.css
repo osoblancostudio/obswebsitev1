@@ -1,0 +1,63 @@
+/* layout that adapts from phone to wide screen (overrides the fixed sizes used on the design canvas) */
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;overflow-x:hidden}
+body.home{background:#07181D}
+body.mika{background:#16231B}
+img{max-width:100%}
+.mail{display:inline-block;min-height:32px;font-size:16px;text-decoration:underline;text-underline-offset:5px;overflow-wrap:anywhere;user-select:all}
+.pill{display:inline-flex;align-items:center;gap:10px;min-height:46px;box-sizing:border-box;padding:0 22px;border-radius:999px;font:inherit;font-size:13px;color:#fff;cursor:pointer}
+.pill.ghost{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.28)}
+
+/* home */
+.home #top>canvas:first-of-type{object-fit:fill!important}
+.home section.hero{height:auto!important;min-height:800px}
+.home #services{width:100%!important;max-width:1280px;height:auto!important;min-height:687px;margin:0 auto}
+.home #work{flex:1 1 0!important;width:auto!important;min-width:0;max-width:740px}
+.home #work canvas{width:100%!important;height:auto!important;aspect-ratio:1050/930}
+.home #areas{width:100%!important;max-width:1280px;height:auto!important;min-height:600px;margin:0 auto}
+.home footer{max-width:1280px;margin:0 auto}
+
+/* Mika */
+.pair{display:grid;align-items:start;margin:0 auto;padding:0 20px;box-sizing:content-box}
+.mika .stage{touch-action:pan-y!important}
+.mika .controls{flex-wrap:wrap;padding:0 16px}
+@media (hover:none){.mika .hov{display:none}}
+
+@media (max-width:960px){
+ .home #top>canvas:nth-of-type(2){display:none!important}
+ .home #services{flex-direction:column;align-items:stretch!important;gap:18px!important;padding:40px 20px!important}
+ .home #work{max-width:640px;width:100%!important;margin:0 auto;flex:none!important}
+ .home #services>div:last-child{max-width:640px!important;width:100%;margin:0 auto;flex:none!important}
+}
+
+@media (max-width:760px){
+ nav.top{display:flex!important;align-items:center!important;justify-content:space-between;gap:12px!important;padding:16px 16px 4px!important}
+ nav.top img{width:76px!important}
+ nav.top>div a{padding:0 12px!important}
+ nav.top>span{display:none}
+
+ .home section.hero{min-height:0}
+ .home section.hero>canvas{height:220px!important;object-fit:cover!important}
+ .home section.hero>div{padding:40px 20px 48px!important;transform:none!important;align-items:center!important;text-align:center!important}
+ .home .headline{font-size:34px!important}
+ .home #areas{padding:48px 20px!important}
+ .home #services{padding-top:8px!important}
+ .home #work canvas{aspect-ratio:1050/780!important;object-fit:cover}
+ .mika .controls .hint{flex-basis:100%;text-align:center}
+ .home .card{height:230px!important;flex-basis:100%!important}
+ .home footer{padding:40px 20px 24px!important}
+
+ .mika h1{font-size:44px!important}
+ .mika h2{font-size:28px!important}
+ .mika [style*="padding:88px 80px 56px"],.mika [style*="padding: 88px 80px 56px"]{padding:56px 22px 32px!important}
+ .mika [style*="padding:44px 80px 12px"]{padding:32px 22px 4px!important}
+ .mika .stack{grid-template-columns:minmax(0,1fr)!important;width:auto!important;padding-left:16px!important;padding-right:16px!important;row-gap:20px!important}
+ .mika .stack [role="group"]{min-height:260px}
+ .mika figure[style*="margin:0 40px"],.mika figure[style*="margin: 0 40px"]{margin:0 16px!important}
+ .mika [style*="margin:80px 80px 0"]{margin:56px 22px 0!important}
+ .mika footer{padding:52px 20px 60px!important}
+ .pair{grid-template-columns:minmax(0,1fr)!important;row-gap:24px;padding:0 16px;max-width:560px!important;box-sizing:border-box}
+ .pair .frame{aspect-ratio:4/5!important}
+}
+
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
