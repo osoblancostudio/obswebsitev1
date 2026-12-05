@@ -68,3 +68,7 @@ img{max-width:100%}
  background:radial-gradient(circle,rgba(255,236,200,.34) 0%,rgba(190,240,236,.18) 28%,rgba(120,210,215,.07) 52%,rgba(0,0,0,0) 70%);mix-blend-mode:screen;
  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0,#000 2px,rgba(0,0,0,.45) 2px,rgba(0,0,0,.7) 13px);mask-image:repeating-linear-gradient(90deg,#000 0,#000 2px,rgba(0,0,0,.45) 2px,rgba(0,0,0,.7) 13px)}
 @media (hover:none){.torch{display:none}}
+/* performance: keep big animated/static layers on the GPU */
+.home #top>canvas:first-of-type,.home .glow,.home .lights,.home .aur{will-change:transform,opacity;transform:translateZ(0)}
+.home .aur{contain:paint}
+@media (max-width:760px){.home .aur{animation-duration:30s!important}}

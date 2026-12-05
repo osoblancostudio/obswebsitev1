@@ -106,7 +106,7 @@ function makeDots(cv, kind) {
   ctx.lineWidth = kind === 'hero' ? 1.6 : 0.7; const LK = kind === 'hero' ? 150*150 : 3600;
   for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < LK) { const on = kind !== 'hero' && q[i][2].g === d.active && q[j][2].g === d.active; ctx.strokeStyle = 'rgba(' + ink + ',' + ((1 - e/LK) * ((kind === 'hero' ? 0.5 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0))) + ')'; ctx.beginPath(); ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[j][0], q[j][1]); ctx.stroke(); } }
   if (kind !== 'hero') { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(' + ink + ',0.5)'; ctx.beginPath(); ctx.moveTo(centres[0][0], centres[0][1]); ctx.lineTo(centres[1][0], centres[1][1]); ctx.lineTo(centres[2][0], centres[2][1]); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(centres[d.active][0], centres[d.active][1], 142, 0, 6.2832); ctx.stroke(); }
-  q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.shadowColor = kind === 'hero' ? 'rgba(255,255,255,0.55)' : 'transparent'; ctx.shadowBlur = kind === 'hero' ? 7 : 0; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.92 + v[3]*0.08 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 2.6 : 1.4), 0, 6.2832); ctx.fill(); });
+  q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.92 + v[3]*0.08 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 2.6 : 1.4), 0, 6.2832); ctx.fill(); });
  };
  return d;
 }
@@ -121,7 +121,7 @@ function kit(seed) {
   const rnd = rng(seed), L = [], jit = (j) => (rnd()-0.5)*j;
   const add = (p, a, c, extra) => { const o = { x: p[0], y: p[1], z: p[2], a, c: c || 0, s: 1 }; if (extra) Object.assign(o, extra); L.push(o); return o; };
   const K = { L, rnd, add };
-  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.126)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
+  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.095)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
   K.tube = (p0, p1, r, n, a, c) => { const d = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]], l = Math.hypot(...d), u = d.map((v) => v/l); let s = Math.abs(u[1]) > 0.9 ? [1,0,0] : [0,1,0]; let e1 = [u[1]*s[2]-u[2]*s[1], u[2]*s[0]-u[0]*s[2], u[0]*s[1]-u[1]*s[0]]; const m = Math.hypot(...e1); e1 = e1.map((v) => v/m); const e2 = [u[1]*e1[2]-u[2]*e1[1], u[2]*e1[0]-u[0]*e1[2], u[0]*e1[1]-u[1]*e1[0]];
     for (let i = 0; i < n; i++) { const t = rnd(), g = rnd()*TAU, nv = [0,1,2].map((k) => e1[k]*Math.cos(g) + e2[k]*Math.sin(g)), p = V(p0, p1, t); add([p[0]+nv[0]*r, p[1]+nv[1]*r, p[2]+nv[2]*r], a, c, { n: nv }); } };
   // surface of revolution from a [radius, height] profile
@@ -136,7 +136,7 @@ function kit(seed) {
     K.face([x0,y0,z1],[w,0,0],[0,h,0],q,a,c,edge); K.face([x1,y0,z0],[-w,0,0],[0,h,0],q,a,c,edge); K.face([x0,y1,z1],[w,0,0],[0,0,-d],q,a,c,edge); K.face([x0,y0,z0],[0,0,d],[0,h,0],q,a,c,edge); K.face([x1,y0,z1],[0,0,-d],[0,h,0],q,a,c,edge); };
   K.curve = (p, k) => { const o = []; for (let i = 0; i <= (k || 40); i++) { const t = i/(k || 40), u = 1-t; o.push([0,1,2].map((j) => u*u*u*p[0][j]+3*u*u*t*p[1][j]+3*u*t*t*p[2][j]+t*t*t*p[3][j])); } return o; };
   // holographic projector disc under a scene
-  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 28 : 49)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 25; i++) { const g = i/25*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
+  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 21 : 37)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 19; i++) { const g = i/19*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
   return K;
 }
 function finish(K, view, labels, runs, live) {
@@ -266,6 +266,7 @@ function place(p, t, C, runs) {
   return [q[0], q[1], s, Math.min(1, a), c];
 }
 // ---------- the product on the table changes as it spins, with a fresh set of props each time ----------
+const RS = 0.75, PW = Math.round(W*RS), PH = Math.round(H*RS);
 const PN = 3600, RN = 2400, SN = 230, CYCLE = 330, MORPH = 120;
 function bag(seed, n, build) { const K = kit(seed); build(K); let L = K.L; const o = []; for (let i = 0; i < n; i++) o.push(L[Math.floor(i*L.length/n) % L.length]); return o; }
 function torus(K, c, R, r, n, a, col, axis, from, to) {
@@ -344,22 +345,22 @@ function grain(m, slot, i, t) {
 }
 // grains are written straight into the pixel buffer, then a soft bloom is laid over them
 function plot(d, x, y, s, a, c) {
-  x |= 0; y |= 0; if (x < 1 || y < 1 || x >= W-3 || y >= H-3) return; const col = COL[c];
+  x = (x*RS)|0; y = (y*RS)|0; if (x < 1 || y < 1 || x >= PW-3 || y >= PH-3) return; const col = COL[c];
   const put = (i, al) => { if (al > d[i+3]*0.6) { d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; } d[i+3] += al; };
-  const i = (y*W + x)*4, v = Math.min(1, a*1.3)*255;
-  put(i, v); if (s >= 2) { put(i+4, v); put(i+W*4, v); put(i+W*4+4, v*0.9); } else { put(i+4, v*0.5); put(i+W*4, v*0.5); put(i+W*4+4, v*0.22); }
-  if (s >= 3) { put(i-4, v*0.5); put(i+8, v*0.5); put(i-W*4, v*0.5); put(i+W*8, v*0.5); }
+  const i = (y*PW + x)*4, v = Math.min(1, a*1.3)*255;
+  put(i, v); if (s >= 2) { put(i+4, v); put(i+PW*4, v); put(i+PW*4+4, v*0.9); } else { put(i+4, v*0.5); put(i+PW*4, v*0.5); put(i+PW*4+4, v*0.22); }
+  if (s >= 3) { put(i-4, v*0.5); put(i+8, v*0.5); put(i-PW*4, v*0.5); put(i+PW*8, v*0.5); }
 }
 function makeMorph(cv) {
-  cv.width = W; cv.height = H;
+  cv.width = PW; cv.height = PH;
   const rnd = rng(41), scenes = [studio(), flow(), hole()];
   scenes.forEach((s) => { const C = s.view && camera(s.view, 0); if (s.live) C.mix = mixAt(0); s.pts.forEach((p) => { const q = place(p, 0, C, s.runs); p.key = Math.atan2(q[1]-H/2, q[0]-W/2) + rnd()*0.7; }); s.pts.sort((a, b) => a.key - b.key); });
   const grains = Array.from({ length: N }, (_, i) => ({ x: rnd()*W, y: rnd()*H, ox: rnd()*W, oy: rnd()*H, ph: rnd()*TAU, k: 0.03 + rnd()*0.075, a: 0, s: 1, c: rnd() > 0.88 ? 3 : 0 }));
-  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), small = document.createElement('canvas'); small.width = 210; small.height = 186; const sx = small.getContext('2d');
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(PW, PH), small = document.createElement('canvas'); small.width = 210; small.height = 186; const sx = small.getContext('2d');
   const d = { cv, mouse: null, active: -1, grains, form: 0, age: 0, tilt: [0,0] };
   d.draw = (t, still) => {
     const px = img.data; px.fill(0); d.age++;
-    const n = d.active, scene = n >= 0 ? scenes[n] : null, m = d.mouse;
+    const n = d.active, scene = n >= 0 ? scenes[n] : null, m = d.mouse && [d.mouse[0]/RS, d.mouse[1]/RS];
     d.tilt[0] += ((m ? m[0]/W - 0.5 : 0) - d.tilt[0])*0.05; d.tilt[1] += ((m ? m[1]/H - 0.5 : 0) - d.tilt[1])*0.05;
     const C = scene && scene.view ? camera(scene.view, still ? 0 : t, d.tilt) : null;
     if (scene && scene.live) C.mix = mixAt(still ? 0 : d.age);
@@ -381,11 +382,11 @@ function makeMorph(cv) {
     }
     ctx.putImageData(img, 0, 0);
     sx.clearRect(0, 0, 210, 186); sx.drawImage(cv, 0, 0, 210, 186);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32; ctx.drawImage(small, 0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    if (C && d.form > 0.5 && !(cv.clientWidth > 0 && cv.clientWidth < 520)) { const o = (d.form - 0.5)*2; ctx.font = "500 19px 'Chakra Petch', sans-serif"; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px'; ctx.lineWidth = 1;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32; ctx.drawImage(small, 0, 0, PW, PH); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    if (C && d.form > 0.5 && !(cv.clientWidth > 0 && cv.clientWidth < 520)) { ctx.save(); ctx.scale(RS, RS); const o = (d.form - 0.5)*2; ctx.font = "500 19px 'Chakra Petch', sans-serif"; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px'; ctx.lineWidth = 1;
       scene.labels.forEach((l) => { const q = project(C, l.at[0], l.at[1], l.at[2]), ex = q[0] + l.to[0]*0.62, ey = q[1] + l.to[1]*0.62, right = l.to[0] >= 0, w = (ctx.measureText(l.text) || {}).width || l.text.length*13;
         ctx.strokeStyle = 'rgba(191,232,238,' + 0.5*o + ')'; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.lineTo(ex + (right ? w : -w), ey); ctx.stroke();
-        ctx.fillStyle = 'rgba(255,206,160,' + o + ')'; ctx.fillRect(q[0]-3, q[1]-3, 6, 6); ctx.fillStyle = 'rgba(226,246,248,' + 0.9*o + ')'; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(l.text, ex, ey - 8); }); }
+        ctx.fillStyle = 'rgba(255,206,160,' + o + ')'; ctx.fillRect(q[0]-3, q[1]-3, 6, 6); ctx.fillStyle = 'rgba(226,246,248,' + 0.9*o + ')'; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(l.text, ex, ey - 8); }); ctx.restore(); }
   };
   return d;
 }
@@ -425,7 +426,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.torch) { const T = this.torch, tl = document.getElementById('torch'); T.x += (T.tx - T.x)*0.07; T.y += (T.ty - T.y)*0.07; T.a += (T.on - T.a)*0.05; if (tl) { tl.style.transform = 'translate(' + (T.x - 260).toFixed(1) + 'px,' + (T.y - 260).toFixed(1) + 'px)'; tl.style.opacity = T.a.toFixed(3); } } if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
+  const tick = (ts) => { if (!(ts - (this.lt || 0) < 44)) { this.lt = ts; this.t += 3; const inV = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; }; if (this.t % 12 < 3 || this.vis === undefined) this.vis = { ring: this.ring && inV(this.ring.cv), dots: Object.keys(this.dots).filter((k) => inV(this.dots[k].cv)) }; if (this.torch) { const T = this.torch, tl = document.getElementById('torch'); T.x += (T.tx - T.x)*0.07; T.y += (T.ty - T.y)*0.07; T.a += (T.on - T.a)*0.05; if (tl) { tl.style.transform = 'translate(' + (T.x - 260).toFixed(1) + 'px,' + (T.y - 260).toFixed(1) + 'px)'; tl.style.opacity = T.a.toFixed(3); } } if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.vis.ring && this.t % 9 === 3) this.ring.draw(this.t*0.55, this.tex); this.vis.dots.forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); } this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
