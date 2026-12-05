@@ -11,7 +11,7 @@ function makeTexture(cv) {
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
  const form = rgb(T.form), base = new Uint8ClampedArray(W*H*4);
-   const rib = []; const P = 16; for (let x = 0; x < W; x++) { const ph = (x + 0.5)/P % 1, q = x/97*6.2832, sm = (v) => 0.5 + 0.5*Math.tanh(v), tw = Math.PI*2;
+   const rib = []; const P = 22; for (let x = 0; x < W; x++) { const ph = (x + 0.5)/P % 1, q = x/97*6.2832, sm = (v) => 0.5 + 0.5*Math.tanh(v), tw = Math.PI*2;
   const lens = Math.sin(tw*(ph - 0.5)*0.5)*2, shift = lens*14 + Math.sin(q)*6, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a, gain = 1.03 - 0.08*ph + 0.025*Math.sin(q), add = g(26, 0.08, 0.11) + g(8, 0.55, 0.3) - g(16, 0.97, 0.07);
   rib.push([shift, gain, add]); }
  let seed = 7;
@@ -32,7 +32,7 @@ function makeTexture(cv) {
  }
  const full = ctx.createImageData(W, H); full.data.set(base); ctx.putImageData(full, 0, 0);
  const s = { cv, gw, gh, a: new Float32Array(gw*gh), b: new Float32Array(gw*gh), gx: new Float32Array(gw*gh), gy: new Float32Array(gw*gh), live: 0, prev: null };
- s.drop = (px, py, f) => { const cx = Math.round(px/C), cy = Math.round(py/C); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = cx+i, y = cy+j, d = Math.sqrt(i*i+j*j); if (x > 0 && y > 0 && x < gw-1 && y < gh-1 && d <= 4) s.a[y*gw+x] += f*(Math.cos(d/4*Math.PI)+1)*0.5; } s.live = 120; };
+ s.drop = (px, py, f) => { const cx = Math.round(px/C), cy = Math.round(py/C); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = cx+i, y = cy+j, d = Math.sqrt(i*i+j*j); if (x > 0 && y > 0 && x < gw-1 && y < gh-1 && d <= 4) s.a[y*gw+x] += f*(Math.cos(d/4*Math.PI)+1)*0.5; } s.live = 60; };
  s.step = () => {
   const a = s.a, b = s.b, gx = s.gx, gy = s.gy;
   for (let y = 1; y < gh-1; y++) for (let x = 1; x < gw-1; x++) { const i = y*gw+x; b[i] = ((a[i-1]+a[i+1]+a[i-gw]+a[i+gw])*0.5 - b[i])*0.95; }
@@ -121,7 +121,7 @@ function kit(seed) {
   const rnd = rng(seed), L = [], jit = (j) => (rnd()-0.5)*j;
   const add = (p, a, c, extra) => { const o = { x: p[0], y: p[1], z: p[2], a, c: c || 0, s: 1 }; if (extra) Object.assign(o, extra); L.push(o); return o; };
   const K = { L, rnd, add };
-  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.3)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
+  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.18)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
   K.tube = (p0, p1, r, n, a, c) => { const d = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]], l = Math.hypot(...d), u = d.map((v) => v/l); let s = Math.abs(u[1]) > 0.9 ? [1,0,0] : [0,1,0]; let e1 = [u[1]*s[2]-u[2]*s[1], u[2]*s[0]-u[0]*s[2], u[0]*s[1]-u[1]*s[0]]; const m = Math.hypot(...e1); e1 = e1.map((v) => v/m); const e2 = [u[1]*e1[2]-u[2]*e1[1], u[2]*e1[0]-u[0]*e1[2], u[0]*e1[1]-u[1]*e1[0]];
     for (let i = 0; i < n; i++) { const t = rnd(), g = rnd()*TAU, nv = [0,1,2].map((k) => e1[k]*Math.cos(g) + e2[k]*Math.sin(g)), p = V(p0, p1, t); add([p[0]+nv[0]*r, p[1]+nv[1]*r, p[2]+nv[2]*r], a, c, { n: nv }); } };
   // surface of revolution from a [radius, height] profile
@@ -405,7 +405,7 @@ class Component extends DCLogic {
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
-     if (this.tex) { const p = at(this.tex.cv, e), s = this.tex; const v = s.last ? Math.min(1, Math.hypot(p[0]-s.last[0], p[1]-s.last[1])/40) : 0.3; s.last = p; s.drop(p[0], p[1], 0.1 + v*0.28); }
+     if (this.tex) { const p = at(this.tex.cv, e), s = this.tex, nw = performance.now(); if (nw - (s.td || 0) >= 45) { s.td = nw; const v = s.last ? Math.min(1, Math.hypot(p[0]-s.last[0], p[1]-s.last[1])/40) : 0.3; s.last = p; s.drop(p[0], p[1], 0.1 + v*0.28); } }
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
@@ -425,7 +425,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.tex && this.tex.live > 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
