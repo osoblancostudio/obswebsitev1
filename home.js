@@ -129,70 +129,46 @@ function makeDots(cv, kind) {
 }
 // hero: a crafted 3D mesh — evenly spaced points on a smooth tapered tube, triangulated, lit and depth-weighted,
 // assembling on load; drawn at the screen's native resolution so lines stay crisp
-function delaunay(P) {
- let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; P.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
- const n = P.length, big = Math.max(x1 - x0, y1 - y0)*30, mx = (x0 + x1)/2, my = (y0 + y1)/2, V = P.concat([[mx - big, my - big], [mx, my + big], [mx + big, my - big]]);
- const tri = (a, b, c) => { const [ax, ay] = V[a], [bx, by] = V[b], [cx, cy] = V[c], d = 2*(ax*(by - cy) + bx*(cy - ay) + cx*(ay - by)) || 1e-12;
-  const ux = ((ax*ax + ay*ay)*(by - cy) + (bx*bx + by*by)*(cy - ay) + (cx*cx + cy*cy)*(ay - by))/d, uy = ((ax*ax + ay*ay)*(cx - bx) + (bx*bx + by*by)*(ax - cx) + (cx*cx + cy*cy)*(bx - ax))/d;
-  return [a, b, c, ux, uy, (ax - ux)*(ax - ux) + (ay - uy)*(ay - uy)]; };
- let T = [tri(n, n + 1, n + 2)];
- for (let i = 0; i < n; i++) {
-  const [px, py] = V[i], keep = [], edges = new Map();
-  for (const t of T) { const dx = px - t[3], dy = py - t[4]; if (dx*dx + dy*dy < t[5]) { for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) { const k = a < b ? a*100000 + b : b*100000 + a; edges.set(k, edges.has(k) ? null : [a, b]); } } else keep.push(t); }
-  T = keep; edges.forEach((e) => { if (e) T.push(tri(e[0], e[1], i)); });
- }
- return T.filter((t) => t[0] < n && t[1] < n && t[2] < n);
-}
 function makeMesh(cv) {
- let seed = 23; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
- const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return k*k*(3-2*k); }, TAU = 6.2832, DESIGN_H = 365, FLAT = 0.6, LEN = 2.2;
+ let seed = 31; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+ const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return k*k*(3-2*k); }, TAU = 6.2832, DESIGN_H = 365;
  const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- // shape: a smooth spine rising lower-left to upper-right, and a tube that swells and tapers cleanly to points at both ends
- const spine = (u) => [-1 + 2*u, -0.13 + 0.24*sm(0.32, 0.68, u) - 0.05*Math.sin(u*TAU) + 0.07*sm(0.86, 1, u), 0.22*Math.sin(u*4.7)];
- const width = (u) => 0.2*Math.pow(Math.sin(Math.PI*u), 0.6)*(1 + 0.32*Math.sin(u*8.2 + 0.9)*Math.sin(u*3.1 + 0.4) + 0.12*Math.sin(u*17 + 1.3));
- const perim = (u) => Math.max(1e-4, Math.PI*width(u)*(1 + FLAT));
- // spacing tightens into two deliberate knots and a softer one at the climb
- const knot = (u) => Math.min(1, Math.exp(-Math.pow((u - 0.2)/0.07, 2)) + Math.exp(-Math.pow((u - 0.78)/0.08, 2)) + 0.45*Math.exp(-Math.pow((u - 0.5)/0.05, 2)));
- const spacing = (u) => 0.062*(1 - 0.6*knot(u));
- // even (Poisson-disc) sampling over the tube surface, measured in surface units
+ // a crumpled ribbon: low on the left, a dip, a steep climb through an open middle, a raised band and an up-turned tip
+ const spine = (u) => [-1 + 2*u, -0.1 - 0.07*Math.sin(Math.min(1, u/0.42)*Math.PI) + 0.28*sm(0.4, 0.68, u) + 0.12*sm(0.78, 1, u), 0.2*Math.sin(u*4.4 + 0.3)];
+ const width = (u) => 0.24*Math.pow(Math.sin(Math.PI*Math.min(0.999, Math.max(0.001, u))), 0.45)*(1 + 0.32*Math.sin(u*7.5 + 0.3))*(1 - 0.3*Math.exp(-Math.pow((u - 0.53)/0.07, 2)));
+ const thick = (u) => 0.06 + 0.035*Math.sin(u*6 + 1);
+ const twist = (u, t) => 1.25*Math.sin(u*4.2 + 0.6 + t*0.0012) + 0.5*u;
+ // where the dots gather: dense knots beside wide open areas
+ const blobs = [[0.15,-0.1,0.06,0.55,1.1],[0.29,0.45,0.05,0.4,0.8],[0.23,-0.65,0.045,0.35,0.7],[0.71,0.15,0.06,0.5,1.1],[0.83,-0.35,0.05,0.4,0.85],[0.93,0.3,0.04,0.45,0.8],[0.4,-0.2,0.04,0.5,0.5]];
+ const density = (u, v) => { let d = 0.22; for (const [bu, bv, su, sv, am] of blobs) d += am*Math.exp(-Math.pow((u-bu)/su, 2) - Math.pow((v-bv)/sv, 2)); return d*(1 - 0.55*Math.exp(-Math.pow((u - 0.54)/0.07, 2))); };
  const pts = [];
- for (let n = 0; n < 60000 && pts.length < 900; n++) {
-  const u = 0.006 + rnd()*0.988, v = rnd(), x = u*LEN, per = perim(u), r = spacing(u); let ok = true;
-  for (let j = 0; j < pts.length && ok; j++) { const q = pts[j], dx = x - q.x; if (dx > r || dx < -r) continue; let dv = Math.abs(v - q.v); dv = Math.min(dv, 1 - dv); const dy = dv*(per + q.per)/2; if (dx*dx + dy*dy < r*r) ok = false; }
-  if (ok) pts.push({ u, v, x, per, j: 1 + (rnd() - 0.5)*0.1, p: rnd()*TAU, q: rnd()*TAU, k: 0.7 + rnd()*0.6 });
- }
- // triangulate on the unrolled surface, copying points across the seam so the tube closes
- const P2 = [], owner = [];
- pts.forEach((p, i) => { const y = p.v*p.per; P2.push([p.x, y]); owner.push(i); if (p.v < 0.3) { P2.push([p.x, y + p.per]); owner.push(i); } if (p.v > 0.7) { P2.push([p.x, y - p.per]); owner.push(i); } });
- const seen = new Set(), tris = [], edges = [], eseen = new Map();
- delaunay(P2).forEach((t) => {
-  const ids = [owner[t[0]], owner[t[1]], owner[t[2]]]; if (ids[0] === ids[1] || ids[1] === ids[2] || ids[0] === ids[2]) return;
-  const key = ids.slice().sort((a, b) => a - b).join(','); if (seen.has(key)) return;
-  const A = P2[t[0]], B = P2[t[1]], C = P2[t[2]], la = Math.hypot(B[0]-C[0], B[1]-C[1]), lb = Math.hypot(A[0]-C[0], A[1]-C[1]), lc = Math.hypot(A[0]-B[0], A[1]-B[1]), lmax = Math.max(la, lb, lc);
-  const area = Math.abs((B[0]-A[0])*(C[1]-A[1]) - (C[0]-A[0])*(B[1]-A[1]))/2, r = spacing((A[0] + B[0] + C[0])/(3*LEN));
-  if (lmax > r*2.4 || area/(lmax*lmax) < 0.06) return;
-  seen.add(key); tris.push(ids[0], ids[1], ids[2]);
-  [[ids[0], ids[1]], [ids[1], ids[2]], [ids[2], ids[0]]].forEach(([i, j]) => { const k = Math.min(i, j)*100000 + Math.max(i, j); if (!eseen.has(k)) { eseen.set(k, edges.length/2); edges.push(i, j); } });
- });
+ while (pts.length < 720) { const u = 0.004 + rnd()*0.992, v = rnd()*2 - 1; if (rnd()*1.3 > density(u, v)) continue; pts.push({ u, v, h: rnd()*2 - 1, d: density(u, v), p: rnd()*TAU, q: rnd()*TAU, k: 0.7 + rnd()*0.6 }); }
  const N = pts.length, place = (p, t, o) => {
-  const u = p.u, s = spine(u), w = width(u)*(1 + 0.08*Math.sin(u*7 - t*0.006))*p.j, th = 0.6*u + 0.9*Math.sin(u*3.3 + t*0.0016), a = p.v*TAU;
-  const lump = 1 + 0.13*Math.sin(a*3 + u*11) + 0.08*Math.sin(a*5 - u*7 + 1), lx = Math.cos(a)*w*lump, ly = Math.sin(a)*w*FLAT*lump, c = Math.cos(th), si = Math.sin(th);
-  o[0] = s[0] + 0.008*Math.sin(t*0.005*p.k + p.p);
-  o[1] = s[1] + lx*c - ly*si + 0.03*Math.sin(u*9 - t*0.009) + 0.01*Math.sin(t*0.0063*p.k + p.q);
-  o[2] = s[2] + lx*si + ly*c + 0.05*Math.sin(u*6 + t*0.007) + 0.01*Math.cos(t*0.0057*p.k + p.p);
+  const u = p.u, s = spine(u), w = width(u)*(1 + 0.07*Math.sin(u*7 - t*0.006)), th = twist(u, t), c = Math.cos(th), si = Math.sin(th);
+  const lx = p.v*w, ly = p.h*thick(u) + 0.05*Math.sin(p.v*3.4 + u*9 + t*0.002); // a sheet with creases and some depth
+  o[0] = s[0] + 0.03*p.v*w*Math.sin(u*5) + 0.008*Math.sin(t*0.005*p.k + p.p);
+  o[1] = s[1] + lx*c - ly*si + 0.03*Math.sin(u*9 - t*0.009) + 0.009*Math.sin(t*0.0063*p.k + p.q);
+  o[2] = s[2] + lx*si + ly*c + 0.05*Math.sin(u*6 + t*0.007) + 0.009*Math.cos(t*0.0057*p.k + p.p);
   return o;
  };
  const rest = pts.map((p) => place(p, 0, [0, 0, 0])), d3 = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
- const L0 = []; for (let n = 0; n < edges.length; n += 2) L0.push(d3(rest[edges[n]], rest[edges[n+1]]));
- const dens = pts.map((p) => knot(p.u)), tint = []; for (let n = 0; n < edges.length; n += 2) tint.push((dens[edges[n]] + dens[edges[n+1]])/2 > 0.55 ? 1 : 0);
+ // plexus links: every dot joins its near neighbours, with reach scaled to how crowded it is,
+ // so clusters build up into dark knots and open areas keep long clean triangles
+ const near = rest.map((r, i) => { const l = []; for (let j = 0; j < N; j++) if (j !== i) l.push([d3(r, rest[j]), j]); l.sort((x, y) => x[0] - y[0]); return l; });
+ const reach = near.map((l) => l[5][0]);
+ const adj = pts.map(() => new Set()), edges = [], L0 = [];
+ for (let i = 0; i < N; i++) { let c = 0; for (const [dd, j] of near[i]) { if (c >= 13 || dd > 1.3*Math.max(reach[i], reach[j]) || dd > 0.3) break; c++; if (!adj[i].has(j)) { adj[i].add(j); adj[j].add(i); edges.push(i, j); L0.push(dd); } } }
+ const tris = []; for (let n = 0; n < edges.length; n += 2) { const i = Math.min(edges[n], edges[n+1]), j = Math.max(edges[n], edges[n+1]); adj[i].forEach((k) => { if (k > j && adj[j].has(k)) tris.push(i, j, k); }); }
+ for (let n = tris.length/3 - 1; n > 0; n--) { const r = Math.floor(rnd()*(n + 1)); for (let c = 0; c < 3; c++) { const tmp = tris[n*3 + c]; tris[n*3 + c] = tris[r*3 + c]; tris[r*3 + c] = tmp; } } tris.length = Math.min(tris.length, 1500*3);
+ const dmax = Math.max(...pts.map((p) => p.d)), tint = []; for (let n = 0; n < edges.length; n += 2) tint.push((pts[edges[n]].d + pts[edges[n+1]].d)/2 > dmax*0.55 ? 1 : 0);
  // assembly: each point starts in a soft cloud and spirals in, sweeping left to right
  const intro = pts.map((p) => { const g = rnd()*TAU, h = rnd()*2 - 1, r = 0.5 + rnd()*0.7, q = Math.sqrt(1 - h*h); return { s: [Math.cos(g)*q*r*1.3, h*r*0.6, Math.sin(g)*q*r], delay: 0.2 + p.u*1.0 + rnd()*0.4, dir: rnd() < 0.5 ? -1 : 1 }; });
  const DUR = 2.2, ease = (k) => 1 - Math.pow(1 - k, 4);
- const INK = [23,52,59], TEAL = [8,78,86], DEPTHS = 5, ALPHAS = 8, FILLS = 10, LW = [0.32, 0.5, 0.7, 0.9, 1.12];
- const lines = Array.from({ length: 2*DEPTHS*ALPHAS }, () => []), faces = Array.from({ length: FILLS }, () => []), dotsBy = Array.from({ length: DEPTHS }, () => []);
+ const INK = [20,40,46], TEAL = [8,70,78], DEPTHS = 5, ALPHAS = 8, FILLS = 8, LW = [0.28, 0.42, 0.58, 0.74, 0.92];
+ const lines = Array.from({ length: 2*DEPTHS*ALPHAS }, () => []), faces = Array.from({ length: FILLS }, () => []);
  const colour = (c, a) => 'rgba(' + (c ? TEAL : INK).join(',') + ',' + a.toFixed(3) + ')';
  const ctx = cv.getContext('2d'), P = pts.map(() => [0, 0, 0]), R = pts.map(() => [0, 0, 0]), q = pts.map(() => [0, 0, 0, 0, 0, 0, 0]), E = new Float32Array(N);
- const LX = -0.38, LY = 0.62, LZ = 0.69; // light from upper left, towards the viewer
+ const LX = -0.38, LY = 0.62, LZ = 0.69;
  let cw = 0, ch = 0, dpr = 1, born = 0;
  const fit = () => { dpr = Math.min(3, window.devicePixelRatio || 1); cw = cv.clientWidth || 1280; ch = cv.clientHeight || DESIGN_H; const bw = Math.round(cw*dpr), bh = Math.round(ch*dpr); if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } };
  fit(); window.addEventListener('resize', fit);
@@ -201,8 +177,8 @@ function makeMesh(cv) {
   const t = t0*0.75, now = (typeof performance !== 'undefined' ? performance.now() : Date.now())/1000; if (!born) born = now; const age = still ? 99 : now - born;
   if (cv.clientWidth && (Math.abs(cv.clientWidth - cw) > 1 || Math.abs(cv.clientHeight - ch) > 1)) fit();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const S = Math.min(cw*0.35, DESIGN_H*1.3), cx = cw/2, cy = ch/2, m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
-  const yaw = 0.26*Math.sin(t*0.0011), pitch = 0.18 + 0.05*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const S = Math.min(cw*0.35, DESIGN_H*1.3), cx = cw/2, cy = ch/2 + Math.min(16, ch*0.03), m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const yaw = 0.24*Math.sin(t*0.0011), pitch = 0.2 + 0.05*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   for (let i = 0; i < N; i++) {
    const v = place(pts[i], t, P[i]), it = intro[i], k = Math.max(0, Math.min(1, (age - it.delay)/DUR)), e = ease(k); E[i] = e;
    if (e < 1) { const dx = it.s[0]*(1-e), dy = it.s[1]*(1-e), dz = it.s[2]*(1-e), ang = (1-e)*1.5*it.dir, ca = Math.cos(ang), sa = Math.sin(ang); v[0] += dx*ca - dz*sa; v[1] += dy; v[2] += dx*sa + dz*ca; }
@@ -210,18 +186,18 @@ function makeMesh(cv) {
    R[i][0] = xr; R[i][1] = yr; R[i][2] = zz;
    const X0 = cx + xr*S*f, Y0 = cy - yr*S*f; let X = X0, Y = Y0, lit = 0;
    if (m) { const ex = X - m[0], ey = Y - m[1], dd = Math.hypot(ex, ey); if (dd < 170) { lit = 1 - dd/170; X += ex/(dd+1)*lit*22; Y += ey/(dd+1)*lit*22; } }
-   const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit; o[4] = X0; o[5] = Y0; o[6] = Math.max(0, Math.min(1, (zz + 0.42)/0.84));
+   const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit; o[4] = X0; o[5] = Y0; o[6] = Math.max(0, Math.min(1, (zz + 0.4)/0.8));
   }
-  // facets, lit from one side and fainter at the back
+  // faint facets: overlapping in the knots, so dense areas deepen like smoke
   for (let g = 0; g < FILLS; g++) faces[g].length = 0;
   for (let n = 0; n < tris.length; n += 3) {
    const i = tris[n], j = tris[n+1], l = tris[n+2], show = sm(0.94, 1, Math.min(E[i], E[j], E[l])); if (show <= 0) continue;
    const A = R[i], B = R[j], C = R[l], ux = B[0]-A[0], uy = B[1]-A[1], uz = B[2]-A[2], vx = C[0]-A[0], vy = C[1]-A[1], vz = C[2]-A[2];
    const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx, nl = Math.hypot(nx, ny, nz) || 1, shade = Math.abs(nx*LX + ny*LY + nz*LZ)/nl, dp = (q[i][6] + q[j][6] + q[l][6])/3;
-   const al = (0.012 + 0.07*shade*shade)*(0.35 + 0.65*dp)*show, g = Math.min(FILLS-1, (al/0.085*FILLS)|0); if (g < 1) continue;
+   const al = (0.008 + 0.045*shade*shade)*(0.35 + 0.65*dp)*show, g = Math.min(FILLS-1, (al/0.053*FILLS)|0); if (g < 1) continue;
    faces[g].push(q[i], q[j], q[l]);
   }
-  for (let g = 1; g < FILLS; g++) { const F = faces[g]; if (!F.length) continue; ctx.fillStyle = colour(0, (g + 0.5)/FILLS*0.085); ctx.beginPath(); for (let n = 0; n < F.length; n += 3) { ctx.moveTo(F[n][0], F[n][1]); ctx.lineTo(F[n+1][0], F[n+1][1]); ctx.lineTo(F[n+2][0], F[n+2][1]); ctx.closePath(); } ctx.fill(); }
+  for (let g = 1; g < FILLS; g++) { const F = faces[g]; if (!F.length) continue; ctx.fillStyle = colour(0, (g + 0.5)/FILLS*0.053); ctx.beginPath(); for (let n = 0; n < F.length; n += 3) { ctx.moveTo(F[n][0], F[n][1]); ctx.lineTo(F[n+1][0], F[n+1][1]); ctx.lineTo(F[n+2][0], F[n+2][1]); ctx.closePath(); } ctx.fill(); }
   // links: weight and darkness follow depth; like strings they thin and fade when stretched
   for (let g = 0; g < lines.length; g++) lines[g].length = 0;
   for (let n = 0, e = 0; n < edges.length; n += 2, e++) {
@@ -229,14 +205,14 @@ function makeMesh(cv) {
    const s0 = Math.hypot(a[4]-b[4], a[5]-b[5]) || 1, s1 = Math.hypot(a[0]-b[0], a[1]-b[1]), stretch = (d3(P[i], P[j])/L0[e])*(s1/s0);
    const fade = Math.max(0, Math.min(1, 1 - (stretch - 1.05)*2.4))*join; if (fade <= 0.02) continue;
    const dp = (a[6] + b[6])/2; let dl = Math.min(DEPTHS-1, (dp*DEPTHS)|0); if (stretch > 1.1) dl = Math.max(0, dl - 1); else if (stretch < 0.93) dl = Math.min(DEPTHS-1, dl + 1);
-   const al = Math.min(1, (0.16 + 0.62*dp)*fade), k = Math.min(ALPHAS-1, (al*ALPHAS)|0); if (k < 1) continue;
+   const al = Math.min(1, (0.2 + 0.6*dp)*fade), k = Math.min(ALPHAS-1, (al*ALPHAS)|0); if (k < 1) continue;
    lines[(tint[e]*DEPTHS + dl)*ALPHAS + k].push(a, b);
   }
   ctx.lineCap = 'round';
   for (let dl = 0; dl < DEPTHS; dl++) for (let c = 0; c < 2; c++) for (let k = 1; k < ALPHAS; k++) { const L = lines[(c*DEPTHS + dl)*ALPHAS + k]; if (!L.length) continue;
    ctx.lineWidth = LW[dl]; ctx.strokeStyle = colour(c, (k + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
-  // nodes: small, sized and toned by depth, fading in as they arrive
-  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.3 + 0.62*dp)*Math.min(1, E[i]*2.5 + (age > 0 ? 0.05 : 0))); if (a < 0.03) continue; ctx.fillStyle = colour(dens[i] > 0.6 ? 1 : 0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.55 + 1.05*dp + o[3]*0.8, 0, TAU); ctx.fill(); }
+  // nodes: crisp small dots, toned by depth, fading in as they arrive
+  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.4 + 0.55*dp)*Math.min(1, E[i]*2.5)); if (a < 0.03) continue; ctx.fillStyle = colour(0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.6 + 0.9*dp + o[3]*0.8, 0, TAU); ctx.fill(); }
  };
  d.stats = { points: N, edges: edges.length/2, tris: tris.length/3 };
  return d;
