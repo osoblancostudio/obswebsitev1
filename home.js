@@ -11,8 +11,8 @@ function makeTexture(cv) {
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
  const form = rgb(T.form), base = new Uint8ClampedArray(W*H*4);
-  const rib = []; for (let x = 0; x < W; x++) { const w = x + 1.2*Math.sin(x/61), ph = ((w/14) % 1 + 1) % 1, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a, q = w/97*6.2832;
-  const id = Math.floor(w/14), hs = Math.sin(id*12.9898)*43758.5453, hv = hs - Math.floor(hs), shift = (ph - 0.5)*32 + Math.sin(q)*9 + (hv-0.5)*14, gain = 1.04 - 0.11*ph + 0.03*Math.sin(q) + (hv-0.5)*0.12, add = g(40, 0.05, 0.045) + g(12, 0.5, 0.22) - g(24, 0.96, 0.035) - g(8, 0.9, 0.05);
+   const rib = []; const P = 16; for (let x = 0; x < W; x++) { const ph = (x + 0.5)/P % 1, q = x/97*6.2832, sm = (v) => 0.5 + 0.5*Math.tanh(v), tw = Math.PI*2;
+  const lens = Math.sin(tw*(ph - 0.5)*0.5)*2, shift = lens*14 + Math.sin(q)*6, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a, gain = 1.03 - 0.08*ph + 0.025*Math.sin(q), add = g(26, 0.08, 0.11) + g(8, 0.55, 0.3) - g(16, 0.97, 0.07);
   rib.push([shift, gain, add]); }
  let seed = 7;
  for (let y = 0; y < H; y++) {
@@ -103,7 +103,7 @@ function makeDots(cv, kind) {
  d.draw = (t) => {
   ctx.clearRect(0, 0, w, h); const m = d.mouse;
   const q = pts.map((p) => { let x = p.x + Math.sin(t*0.004*p.s + p.p)*11, y = p.y + Math.cos(t*0.003*p.s + p.p)*11, lit = 0; if (m) { const ex = x-m[0], ey = y-m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; x += ex/(e+1)*lit*22; y += ey/(e+1)*lit*22; } } return [x, y, p, lit]; });
-  ctx.lineWidth = kind === 'hero' ? 1.6 : 0.7; const LK = kind === 'hero' ? 112*112 : 3600;
+  ctx.lineWidth = kind === 'hero' ? 1.6 : 0.7; const LK = kind === 'hero' ? 150*150 : 3600;
   for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < LK) { const on = kind !== 'hero' && q[i][2].g === d.active && q[j][2].g === d.active; ctx.strokeStyle = 'rgba(' + ink + ',' + ((1 - e/LK) * ((kind === 'hero' ? 0.5 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0))) + ')'; ctx.beginPath(); ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[j][0], q[j][1]); ctx.stroke(); } }
   if (kind !== 'hero') { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(' + ink + ',0.5)'; ctx.beginPath(); ctx.moveTo(centres[0][0], centres[0][1]); ctx.lineTo(centres[1][0], centres[1][1]); ctx.lineTo(centres[2][0], centres[2][1]); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(centres[d.active][0], centres[d.active][1], 142, 0, 6.2832); ctx.stroke(); }
   q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.shadowColor = kind === 'hero' ? 'rgba(255,255,255,0.55)' : 'transparent'; ctx.shadowBlur = kind === 'hero' ? 7 : 0; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.92 + v[3]*0.08 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 2.6 : 1.4), 0, 6.2832); ctx.fill(); });
@@ -111,7 +111,7 @@ function makeDots(cv, kind) {
  return d;
 }
 const holo = (() => {
-const W = 1050, H = 930, N = 15000, TAU = 6.2832;
+const W = 1050, H = 930, N = 9000, TAU = 6.2832;
 const COL = [[150,222,232],[238,252,255],[255,138,72],[255,206,160],[72,168,186]];
 function rng(s) { return () => (s = (s*16807) % 2147483647) / 2147483647; }
 const V = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
@@ -121,7 +121,7 @@ function kit(seed) {
   const rnd = rng(seed), L = [], jit = (j) => (rnd()-0.5)*j;
   const add = (p, a, c, extra) => { const o = { x: p[0], y: p[1], z: p[2], a, c: c || 0, s: 1 }; if (extra) Object.assign(o, extra); L.push(o); return o; };
   const K = { L, rnd, add };
-  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90))); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
+  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.3)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
   K.tube = (p0, p1, r, n, a, c) => { const d = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]], l = Math.hypot(...d), u = d.map((v) => v/l); let s = Math.abs(u[1]) > 0.9 ? [1,0,0] : [0,1,0]; let e1 = [u[1]*s[2]-u[2]*s[1], u[2]*s[0]-u[0]*s[2], u[0]*s[1]-u[1]*s[0]]; const m = Math.hypot(...e1); e1 = e1.map((v) => v/m); const e2 = [u[1]*e1[2]-u[2]*e1[1], u[2]*e1[0]-u[0]*e1[2], u[0]*e1[1]-u[1]*e1[0]];
     for (let i = 0; i < n; i++) { const t = rnd(), g = rnd()*TAU, nv = [0,1,2].map((k) => e1[k]*Math.cos(g) + e2[k]*Math.sin(g)), p = V(p0, p1, t); add([p[0]+nv[0]*r, p[1]+nv[1]*r, p[2]+nv[2]*r], a, c, { n: nv }); } };
   // surface of revolution from a [radius, height] profile
@@ -136,7 +136,7 @@ function kit(seed) {
     K.face([x0,y0,z1],[w,0,0],[0,h,0],q,a,c,edge); K.face([x1,y0,z0],[-w,0,0],[0,h,0],q,a,c,edge); K.face([x0,y1,z1],[w,0,0],[0,0,-d],q,a,c,edge); K.face([x0,y0,z0],[0,0,d],[0,h,0],q,a,c,edge); K.face([x1,y0,z1],[0,0,-d],[0,h,0],q,a,c,edge); };
   K.curve = (p, k) => { const o = []; for (let i = 0; i <= (k || 40); i++) { const t = i/(k || 40), u = 1-t; o.push([0,1,2].map((j) => u*u*u*p[0][j]+3*u*u*t*p[1][j]+3*u*t*t*p[2][j]+t*t*t*p[3][j])); } return o; };
   // holographic projector disc under a scene
-  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 110 : 190)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 72; i++) { const g = i/72*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
+  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 40 : 70)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 36; i++) { const g = i/36*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
   return K;
 }
 function finish(K, view, labels, runs, live) {
@@ -375,6 +375,7 @@ function makeMorph(cv) {
       g.a += (ta - g.a)*(still ? 1 : g.lock ? 0.5 : 0.1); g.s = ts; if (still || far < 220) g.c = tc;
       let x = g.x, y = g.y, a = g.a, s = g.s;
       if (m) { const mx = x - m[0], my = y - m[1], e2 = mx*mx + my*my; if (e2 < 8100) { const e = Math.sqrt(e2), lit = 1 - e/90; x += mx/(e+1)*lit*lit*22; y += my/(e+1)*lit*lit*22; a += lit*0.35; } }
+      { const dr = scene ? 5 : 0; x += Math.sin(t*0.017*(0.4+g.k*8) + g.ph)*dr; y += Math.cos(t*0.013*(0.4+g.k*8) + g.ph*1.9)*dr; }
       if (scene) { const sd = Math.abs(y - scan); if (sd < 30) a += (1 - sd/30)*0.3*d.form; }
       if (a > 0.025) plot(px, x, y, s, Math.min(1, a), g.c);
     }
