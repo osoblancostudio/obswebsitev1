@@ -90,21 +90,40 @@ function makeRing(cv) {
  return r;
 }
 function makeDots(cv, kind) {
- const w = kind === 'hero' ? 1280 : 700, h = kind === 'hero' ? 430 : 560; cv.width = w; cv.height = h;
- let seed = kind === 'hero' ? 11 : 29; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+ const hero = kind === 'hero', w = hero ? 1280 : 700, h = hero ? 430 : 560; cv.width = w; cv.height = h;
+ let seed = hero ? 11 : 29; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
  const centres = [[210,150],[500,230],[280,420]], pts = [];
- if (kind === 'hero') for (let i = 0; i < 130; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.6); pts.push({ x: w/2 + Math.cos(a)*r*470, y: h/2 + Math.sin(a)*r*185, g: -1 }); }
+ // hero: a wide, dense constellation (about 70% of the screen at desktop width)
+ if (hero) for (let i = 0; i < 260; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.6); pts.push({ x: w/2 + Math.cos(a)*r*560, y: h/2 + Math.sin(a)*r*163, g: -1 }); }
  else centres.forEach((c, g) => { for (let i = 0; i < 48; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.7)*125; pts.push({ x: c[0] + Math.cos(a)*r, y: c[1] + Math.sin(a)*r, g }); } });
- pts.forEach((p) => { p.p = rnd()*6.2832; p.s = 0.5 + rnd(); p.r = rnd() > 0.92 ? (kind === 'hero' ? 3.5 : 2.6) : (kind === 'hero' ? 1.7 : 1.1); });
- const ctx = cv.getContext('2d'), ink = rgb(kind === 'hero' ? T.heroDot : T.dot).join(',');
+ pts.forEach((p) => { p.p = rnd()*6.2832; p.s = 0.5 + rnd(); p.r = rnd() > 0.92 ? (hero ? 3.5 : 2.6) : (hero ? 1.7 : 1.1); p.hot = hero && rnd() > 0.9; });
+ const ctx = cv.getContext('2d'), ink = rgb(hero ? T.heroDot : T.dot).join(','), LINK = hero ? 2704 : 3600, BUCKETS = 16;
+ // pre-rendered sprites: a teal node glow, and a soft light haze that lifts the cluster off the ribbed glass
+ let glow = null, haze = null;
+ if (hero) {
+  glow = document.createElement('canvas'); glow.width = glow.height = 64; const gc = glow.getContext('2d'), gr = gc.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(56,190,196,0.95)'); gr.addColorStop(0.3, 'rgba(56,190,196,0.42)'); gr.addColorStop(1, 'rgba(56,190,196,0)'); gc.fillStyle = gr; gc.fillRect(0, 0, 64, 64);
+  haze = document.createElement('canvas'); haze.width = w; haze.height = h; const hc = haze.getContext('2d'); hc.translate(w/2, h/2); hc.scale(1, 0.3);
+  const hg = hc.createRadialGradient(0, 0, 0, 0, 0, 600); hg.addColorStop(0, 'rgba(250,253,253,0.34)'); hg.addColorStop(0.6, 'rgba(250,253,253,0.16)'); hg.addColorStop(1, 'rgba(250,253,253,0)'); hc.fillStyle = hg; hc.fillRect(-640, -540, 1280, 1080);
+ }
+ const segs = Array.from({ length: BUCKETS }, () => []);
  const d = { cv, mouse: null, active: 0 };
  d.draw = (t) => {
   ctx.clearRect(0, 0, w, h); const m = d.mouse;
   const q = pts.map((p) => { let x = p.x + Math.sin(t*0.004*p.s + p.p)*9, y = p.y + Math.cos(t*0.003*p.s + p.p)*9, lit = 0; if (m) { const ex = x-m[0], ey = y-m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; x += ex/(e+1)*lit*22; y += ey/(e+1)*lit*22; } } return [x, y, p, lit]; });
-  ctx.lineWidth = kind === 'hero' ? 1.05 : 0.7;
-  for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < 3600) { const on = kind !== 'hero' && q[i][2].g === d.active && q[j][2].g === d.active; ctx.strokeStyle = 'rgba(' + ink + ',' + ((1 - e/3600) * ((kind === 'hero' ? 0.36 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0))) + ')'; ctx.beginPath(); ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[j][0], q[j][1]); ctx.stroke(); } }
-  if (kind !== 'hero') { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(' + ink + ',0.5)'; ctx.beginPath(); ctx.moveTo(centres[0][0], centres[0][1]); ctx.lineTo(centres[1][0], centres[1][1]); ctx.lineTo(centres[2][0], centres[2][1]); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(centres[d.active][0], centres[d.active][1], 142, 0, 6.2832); ctx.stroke(); }
-  q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.85 + v[3]*0.15 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 1.9 : 1.4), 0, 6.2832); ctx.fill(); });
+  if (hero) {
+   ctx.drawImage(haze, 0, 0);
+   for (let i = 0; i < q.length; i++) { const v = q[i], p = v[2], pulse = p.hot ? 0.5 + 0.5*Math.sin(t*0.03*p.s + p.p) : 0, s = p.hot ? 15 + pulse*9 : 9 + p.r*2 + v[3]*6;
+    ctx.globalAlpha = p.hot ? 0.22 + pulse*0.48 : 0.32 + v[3]*0.4; ctx.drawImage(glow, v[0]-s, v[1]-s, s*2, s*2); }
+   ctx.globalAlpha = 1;
+  }
+  // links are grouped by opacity so each group is one stroke call
+  for (let k = 0; k < BUCKETS; k++) segs[k].length = 0;
+  for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < LINK) { const on = !hero && q[i][2].g === d.active && q[j][2].g === d.active, al = (1 - e/LINK) * ((hero ? 0.4 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0)), k = Math.min(BUCKETS-1, (al*BUCKETS)|0); if (k > 0) segs[k].push(i, j); } }
+  ctx.lineWidth = hero ? 1.05 : 0.7;
+  for (let k = 1; k < BUCKETS; k++) { const s = segs[k]; if (!s.length) continue; ctx.strokeStyle = 'rgba(' + ink + ',' + ((k + 0.5)/BUCKETS) + ')'; ctx.beginPath(); for (let n = 0; n < s.length; n += 2) { const a = q[s[n]], b = q[s[n+1]]; ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } ctx.stroke(); }
+  if (!hero) { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(' + ink + ',0.5)'; ctx.beginPath(); ctx.moveTo(centres[0][0], centres[0][1]); ctx.lineTo(centres[1][0], centres[1][1]); ctx.lineTo(centres[2][0], centres[2][1]); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(centres[d.active][0], centres[d.active][1], 142, 0, 6.2832); ctx.stroke(); }
+  q.forEach((v) => { const p = v[2], on = !hero && p.g === d.active; ctx.fillStyle = p.hot ? 'rgba(22,120,128,0.95)' : 'rgba(' + ink + ',' + (hero ? 0.85 + v[3]*0.15 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], p.r + v[3]*(hero ? 1.9 : 1.4), 0, 6.2832); ctx.fill(); });
  };
  return d;
 }
