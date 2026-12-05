@@ -64,8 +64,8 @@ img{max-width:100%}
 
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
-.torch{position:absolute;left:0;top:0;width:520px;height:520px;pointer-events:none;opacity:0;will-change:transform,opacity;border-radius:50%;
- background:radial-gradient(circle,rgba(255,236,200,.34) 0%,rgba(190,240,236,.18) 28%,rgba(120,210,215,.07) 52%,rgba(0,0,0,0) 70%);mix-blend-mode:screen;
+.torch{position:absolute;left:0;top:0;width:300px;height:300px;pointer-events:none;opacity:0;will-change:transform,opacity;border-radius:50%;
+ background:radial-gradient(circle,rgba(255,236,200,.26) 0%,rgba(190,240,236,.13) 30%,rgba(120,210,215,.05) 55%,rgba(0,0,0,0) 70%);mix-blend-mode:screen;
  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0,#000 2px,rgba(0,0,0,.45) 2px,rgba(0,0,0,.7) 13px);mask-image:repeating-linear-gradient(90deg,#000 0,#000 2px,rgba(0,0,0,.45) 2px,rgba(0,0,0,.7) 13px)}
 @media (hover:none){.torch{display:none}}
 /* performance: keep big animated/static layers on the GPU */

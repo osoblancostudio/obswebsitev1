@@ -1,5 +1,5 @@
 
-const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#05303A", 0.85], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5], [1010, 1480, 150, 420, "#E3A867", 0.34], [180, 960, 120, 380, "#78D6D0", 0.40], [820, 760, 110, 300, "#C9F0EA", 0.36], [420, 2020, 130, 330, "#E6B070", 0.30]], "form": "#8CCBD0", "heroDot": "#0B2229", "dot": "#CFE6E9"};
+const T = {"stops": [[0, "#F7F9F9"], [60, "#EEF5F5"], [150, "#A9CDD0"], [260, "#5FA0A8"], [400, "#2A7D87"], [560, "#17606B"], [800, "#0F4D58"], [1300, "#0B4651"], [1900, "#094049"], [2480, "#052A31"]], "blobs": [[260, 640, 260, 230, "#05303A", 0.85], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5], [1010, 1480, 150, 420, "#E3A867", 0.34], [180, 960, 120, 380, "#78D6D0", 0.40], [820, 760, 110, 300, "#C9F0EA", 0.36], [420, 2020, 130, 330, "#E6B070", 0.30]], "form": "#8CCBD0", "heroDot": "#0B2229", "dot": "#CFE6E9"};
 const NARROW = window.innerWidth < 760;
 let W = NARROW ? 640 : 1280; const H = 2480, C = 8;
 const rgb = (h) => [1,3,5].map((i) => parseInt(h.slice(i, i+2), 16));
@@ -27,7 +27,7 @@ function makeTexture(cv) {
    if (inForm) { const fx = (sx - 640)*0.8, rad = Math.sqrt(fx*fx + fy*fy), e = (rad-270)/75; if (e*e < 5) { const ang = Math.atan2(fy, fx), s = (((ang*17 + rad/140) % 1) + 1) % 1; const a = Math.exp(-e*e) * Math.pow(s, 5) * (0.35 + 0.3*Math.sin(ang+2.4)); r += (form[0]-r)*a; g += (form[1]-g)*a; b += (form[2]-b)*a; } }
    seed = (seed*16807) % 2147483647;
    const grain = (seed % 7) - 3, i = (y*W + x)*4;
-   const lg = Math.pow(Math.max(0, Math.sin(y/230 + m[3]*2.17 + Math.sin(m[3]*0.7)*2)), 7)*(0.25 + 0.75*m[4])*30, wm = Math.max(0, 1 - y/1200); base[i] = r*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.5; base[i+1] = g*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.8; base[i+2] = b*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.85; base[i+3] = 255;
+   const lg = Math.pow(Math.max(0, Math.sin(y/95 + m[3]*2.17 + Math.sin(m[3]*0.7)*2)), 12)*(0.25 + 0.75*m[4])*22, wm = Math.max(0, 1 - y/1200); base[i] = r*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.5; base[i+1] = g*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.8; base[i+2] = b*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.85; base[i+3] = 255;
   }
  }
  const full = ctx.createImageData(W, H); full.data.set(base); ctx.putImageData(full, 0, 0);
@@ -111,7 +111,7 @@ function makeDots(cv, kind) {
  return d;
 }
 const holo = (() => {
-const W = 1050, H = 930, N = 9000, TAU = 6.2832;
+const W = 1050, H = 930, N = 15000, TAU = 6.2832;
 const COL = [[150,222,232],[238,252,255],[255,138,72],[255,206,160],[72,168,186]];
 function rng(s) { return () => (s = (s*16807) % 2147483647) / 2147483647; }
 const V = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
@@ -228,7 +228,7 @@ function flow() {
     if (n === 1) [0.34,0.23,0.12].forEach((v) => { edge([[x+0.08,b+v,z+0.01],[x+0.11,b+v-0.03,z+0.01],[x+0.17,b+v+0.04,z+0.01]], 1, 3, 240); edge([[x+0.23,b+v,z+0.01],[x+0.56,b+v,z+0.01]], 0.7, 1, 130); });
     if (n === 2) { const g = [[0.07,0.1],[0.17,0.18],[0.27,0.15],[0.37,0.28],[0.47,0.25],[0.58,0.39]].map((p) => [x+p[0],b+p[1],z+0.01]); edge(g, 1, 1, 220); g.forEach((p) => ring(p, 0.014, 14, 1, 3)); for (let i = 0; i < 160; i++) { const j = Math.floor(rnd()*5), p = V(g[j], g[j+1], rnd()); add([p[0], b+0.06+rnd()*(p[1]-b-0.06), p[2]], 0.18, 0); } } });
   return finish(K, { yaw: -0.14, sway: 0.2, pitch: 0.6, yc: 0.22, S: 192, dy: 0, gain: 1.3 },
-    [ { at: [-1.85,0.34,-0.95], to: [14,-96], text: 'YOUR CHALLENGE' }, { at: [0,1.14,0], to: [60,-92], text: 'OBS’s TRANSFORMATION' }, { at: [1.9,0.66,-0.95], to: [-20,-70], text: 'REAL RESULTS' } ], runs);
+    [ { at: [-1.85,0.34,-0.95], to: [14,-96], text: 'YOUR CHALLENGE' }, { at: [0,1.14,0], to: [60,-92], text: 'OBS’s TRANSFORMATION' }, { at: [1.9,0.66,-0.95], to: [26,-30], text: 'REAL RESULTS' } ], runs);
 }
 // ---------- 3. black hole (same shape as before, finer sand) ----------
 function hole() {
@@ -249,7 +249,7 @@ function place(p, t, C, runs) {
     return [(208 + ex*c - ey*s)*1.5, (300 + ex*s + ey*c)*1.5, p.s + (side > 0.86 && near && g.at*7 % 1 > 0.7 ? 1 : 0), Math.max(0.07, (near ? 0.2 : 0.07) + side*side*(near ? 0.8 : 0.4)), side > 0.93 && g.at*13 % 1 > 0.8 ? 1 : p.c]; }
   if (p.tail) { const g = p.tail, u = (g.t + t*g.v) % 1, x = g.side < 0 ? 150 - u*145 : 235 + u*135, y = g.side < 0 ? 366 + u*u*20 + u*95 : 215 - u*165 - u*u*20; return [(x + g.j*0.6)*1.5, (y + g.j)*1.5, p.s, 0.65*(1-u), p.c]; }
   if (p.stream) { const g = p.stream, u = ((g.u - t*g.v) % 1 + 1) % 1, k = Math.pow(u, 1.75);
-    return [(268 + u*438)*1.5, (306 + g.lane*(10 + 330*k) - Math.sin(u*Math.PI)*22 + Math.sin(u*9 + g.lane*5)*3*u)*1.5, g.big ? (u > 0.6 ? 3 : 2) : u > 0.72 ? 2 : 1, Math.min(1, u*6)*(u > 0.9 ? (1-u)*10 : 1)*(0.3 + 0.55*Math.abs(Math.sin(u*40 + g.lane*23))), u < 0.14 ? 2 : u < 0.3 ? 3 : g.big ? 1 : 0]; }
+    return [(252 + u*430)*1.5, (306 + g.lane*(10 + 330*k) - Math.sin(u*Math.PI)*22 + Math.sin(u*9 + g.lane*5)*3*u)*1.5, g.big ? (u > 0.6 ? 3 : 2) : u > 0.72 ? 2 : 1, Math.min(1, u*6)*(u > 0.9 ? (1-u)*10 : 1)*(0.3 + 0.55*Math.abs(Math.sin(u*40 + g.lane*23))), u < 0.14 ? 2 : u < 0.3 ? 3 : g.big ? 1 : 0]; }
   let src = p;
   if (p.slot !== undefined) { src = grain(C.mix, p.slot, p.i, t);
     if (p.slot > 1) { const cam = p.slot === 2, k = cam ? 0.17 : 0.23, dy = (src.y - 1.02)*k;
@@ -376,7 +376,8 @@ function makeMorph(cv) {
       g.a += (ta - g.a)*(still ? 1 : g.lock ? 0.5 : 0.1); g.s = ts; if (still || far < 220) g.c = tc;
       let x = g.x, y = g.y, a = g.a, s = g.s;
       if (m) { const mx = x - m[0], my = y - m[1], e2 = mx*mx + my*my; if (e2 < 8100) { const e = Math.sqrt(e2), lit = 1 - e/90; x += mx/(e+1)*lit*lit*22; y += my/(e+1)*lit*lit*22; a += lit*0.35; } }
-      { const dr = scene ? 5 : 0; x += Math.sin(t*0.017*(0.4+g.k*8) + g.ph)*dr; y += Math.cos(t*0.013*(0.4+g.k*8) + g.ph*1.9)*dr; }
+      { const dr = scene ? 8 : 0, sp = 0.4 + g.k*8; x += Math.sin(t*0.017*sp + g.ph)*dr + Math.sin(t*0.0071*sp*1.618 + g.ph*2.7)*dr*0.5; y += Math.cos(t*0.013*sp + g.ph*1.9)*dr + Math.cos(t*0.0053*sp*2.236 + g.ph*0.9)*dr*0.5;
+      if (scene) { x += (Math.sin(y*0.011 + t*0.021) + 0.7*Math.sin(y*0.0047 - t*0.013*1.414))*6; y += (Math.cos(x*0.009 + t*0.017) + 0.7*Math.cos(x*0.0061 + t*0.011*1.618))*6; } }
       if (scene) { const sd = Math.abs(y - scan); if (sd < 30) a += (1 - sd/30)*0.3*d.form; }
       if (a > 0.025) plot(px, x, y, s, Math.min(1, a), g.c);
     }
@@ -426,7 +427,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = (ts) => { if (!(ts - (this.lt || 0) < 44)) { this.lt = ts; this.t += 3; const inV = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; }; if (this.t % 12 < 3 || this.vis === undefined) this.vis = { ring: this.ring && inV(this.ring.cv), dots: Object.keys(this.dots).filter((k) => inV(this.dots[k].cv)) }; if (this.torch) { const T = this.torch, tl = document.getElementById('torch'); T.x += (T.tx - T.x)*0.07; T.y += (T.ty - T.y)*0.07; T.a += (T.on - T.a)*0.05; if (tl) { tl.style.transform = 'translate(' + (T.x - 260).toFixed(1) + 'px,' + (T.y - 260).toFixed(1) + 'px)'; tl.style.opacity = T.a.toFixed(3); } } if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.vis.ring && this.t % 9 === 3) this.ring.draw(this.t*0.55, this.tex); this.vis.dots.forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); } this.raf = requestAnimationFrame(tick); };
+  const tick = (ts) => { if (!(ts - (this.lt || 0) < 44)) { this.lt = ts; this.t += 3; const inV = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; }; if (this.t % 12 < 3 || this.vis === undefined) this.vis = { ring: this.ring && inV(this.ring.cv), dots: Object.keys(this.dots).filter((k) => inV(this.dots[k].cv)) }; if (this.torch) { const T = this.torch, tl = document.getElementById('torch'); T.x += (T.tx - T.x)*0.07; T.y += (T.ty - T.y)*0.07; T.a += (T.on - T.a)*0.05; if (tl) { tl.style.transform = 'translate(' + (T.x - 150).toFixed(1) + 'px,' + (T.y - 150).toFixed(1) + 'px)'; tl.style.opacity = T.a.toFixed(3); } } if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.vis.ring && this.t % 9 === 3) this.ring.draw(this.t*0.55, this.tex); this.vis.dots.forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.69); } this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
