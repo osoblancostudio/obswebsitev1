@@ -127,6 +127,57 @@ function makeDots(cv, kind) {
  };
  return d;
 }
+// hero: an irregular 3D mesh ribbon, drawn at the screen's native resolution so lines stay crisp
+function makeMesh(cv) {
+ let seed = 17; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, gauss = () => (rnd() + rnd() + rnd() - 1.5)/1.5;
+ const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return k*k*(3-2*k); };
+ // the ribbon's spine rises from lower left to upper right with a dip, a steep climb and a raised tip
+ const spine = (u) => [-1 + 2*u, -0.13 + 0.24*sm(0.32, 0.68, u) - 0.05*Math.sin(u*6.2832) + 0.07*sm(0.86, 1, u), 0.22*Math.sin(u*4.7)];
+ const width = (u) => (0.15 + 0.08*Math.pow(Math.sin(u*9.4 + 0.6), 2)) * (0.35 + 0.65*Math.sqrt(Math.sin(Math.PI*Math.min(1, Math.max(0, u)))));
+ const pts = [];
+ for (let i = 0; i < 600; i++) {
+  const r = rnd(); let u = r < 0.14 ? 0.2 + gauss()*0.07 : r < 0.28 ? 0.8 + gauss()*0.07 : r < 0.36 ? 0.24 + gauss()*0.03 : r < 0.44 ? 0.74 + gauss()*0.03 : rnd(); u = Math.max(0.005, Math.min(0.995, u));
+  pts.push({ u, v: rnd()*2 - 1, n: gauss()*0.04, p: rnd()*6.2832, r: rnd() > 0.94 ? 1.9 : 1.1 });
+ }
+ // rest shape, used once to build a stable mesh of nearest-neighbour links
+ const rest = pts.map((p) => { const s = spine(p.u), w = width(p.u)*p.v, th = 0.6*p.u + 0.9*Math.sin(p.u*3.3); return [s[0], s[1] + w*Math.cos(th), s[2] + w*Math.sin(th) + p.n]; });
+ const edges = [], seen = new Set(), deg = new Uint8Array(pts.length);
+ for (let i = 0; i < pts.length; i++) {
+  const near = []; for (let j = 0; j < pts.length; j++) if (j !== i) { const dx = rest[i][0]-rest[j][0], dy = rest[i][1]-rest[j][1], dz = rest[i][2]-rest[j][2]; near.push([dx*dx + dy*dy + dz*dz, j]); }
+  near.sort((a, b) => a[0] - b[0]);
+  for (let k = 0; k < 7; k++) { const [e, j] = near[k]; if (e > 0.03) break; const key = i < j ? i*1000 + j : j*1000 + i; if (!seen.has(key)) { seen.add(key); edges.push(i, j); deg[i]++; deg[j]++; } }
+ }
+ // denser areas pick up a deep teal tint
+ const tint = edges.map((_, n) => n % 2 ? 0 : Math.min(1, Math.max(0, (deg[edges[n]] + deg[edges[n+1]] - 16)/8))).filter((_, n) => n % 2 === 0);
+ const INK = [23,52,59], TEAL = [14,104,112], COLS = 3, ALPHAS = 12, groups = Array.from({ length: COLS*ALPHAS }, () => []);
+ const colour = (c, a) => { const k = c/(COLS-1); return 'rgba(' + INK.map((v, i) => Math.round(v + (TEAL[i]-v)*k)).join(',') + ',' + a.toFixed(3) + ')'; };
+ const ctx = cv.getContext('2d'), q = pts.map(() => [0, 0, 0, 0]);
+ let cw = 0, ch = 0, dpr = 1;
+ const fit = () => { dpr = Math.min(3, window.devicePixelRatio || 1); cw = cv.clientWidth || 1280; ch = cv.clientHeight || 365; const bw = Math.round(cw*dpr), bh = Math.round(ch*dpr); if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } };
+ fit(); window.addEventListener('resize', fit);
+ const d = { cv, mouse: null, active: 0 };
+ d.draw = (t) => {
+  if (cv.clientWidth && Math.abs(cv.clientWidth - cw) > 1) fit();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const S = Math.min(cw*0.35, ch*1.3), cx = cw/2, cy = ch/2, m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const yaw = 0.28*Math.sin(t*0.0011), pitch = 0.18 + 0.06*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  for (let i = 0; i < pts.length; i++) {
+   const p = pts[i], u = p.u, s = spine(u), w = width(u)*(1 + 0.12*Math.sin(u*7 - t*0.006))*p.v, th = 0.6*u + 0.9*Math.sin(u*3.3 + t*0.0016);
+   let x = s[0], y = s[1] + w*Math.cos(th) + 0.035*Math.sin(u*9 - t*0.009 + p.v*1.5), z = s[2] + w*Math.sin(th) + p.n + 0.06*Math.sin(u*6 + t*0.007);
+   y += Math.sin(t*0.004 + p.p)*0.006;
+   const xr = x*cyw + z*syw, zr = -x*syw + z*cyw, yr = y*cp - zr*sp, zz = y*sp + zr*cp, f = 3.2/(3.2 - zz);
+   let X = cx + xr*S*f, Y = cy - yr*S*f, lit = 0;
+   if (m) { const ex = X - m[0], ey = Y - m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; X += ex/(e+1)*lit*22; Y += ey/(e+1)*lit*22; } }
+   const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit;
+  }
+  for (let g = 0; g < groups.length; g++) groups[g].length = 0;
+  for (let n = 0, e = 0; n < edges.length; n += 2, e++) { const a = q[edges[n]], b = q[edges[n+1]], depth = 0.55 + 0.45*Math.max(0, Math.min(1, ((a[2] + b[2])*0.5 + 0.4)/0.8)), al = Math.min(1, (0.5 + Math.max(a[3], b[3])*0.4)*depth), k = Math.min(ALPHAS-1, (al*ALPHAS)|0), c = Math.round(tint[e]*(COLS-1)); groups[c*ALPHAS + k].push(a, b); }
+  ctx.lineWidth = 0.75; ctx.lineCap = 'round';
+  for (let g = 0; g < groups.length; g++) { const L = groups[g]; if (!L.length) continue; ctx.strokeStyle = colour((g/ALPHAS)|0, ((g % ALPHAS) + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
+  for (let i = 0; i < pts.length; i++) { const o = q[i], depth = 0.6 + 0.4*Math.max(0, Math.min(1, (o[2] + 0.4)/0.8)), c = deg[i] > 10 ? 1 : 0; ctx.fillStyle = colour(c, Math.min(1, 0.8*depth + o[3]*0.2)); ctx.beginPath(); ctx.arc(o[0], o[1], pts[i].r + o[3]*1.4, 0, 6.2832); ctx.fill(); }
+ };
+ return d;
+}
 const holo = (() => {
 const W = 1050, H = 930, N = 15000, TAU = 6.2832;
 const COL = [[150,222,232],[238,252,255],[255,138,72],[255,206,160],[72,168,186]];
@@ -417,7 +468,7 @@ class Component extends DCLogic {
    const reg = (kind) => (el) => { if (el && (!this.dots[kind] || this.dots[kind].cv !== el)) { this.dots[kind] = makeDots(el, kind); this.dots[kind].draw(0); this.start(); } };
    this.api = {
     texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); this.start(); } },
-    heroRef: reg('hero'),
+    heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
