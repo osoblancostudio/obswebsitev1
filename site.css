@@ -37,7 +37,7 @@ img{max-width:100%}
  nav.top>span{display:none}
 
  .home section.hero{min-height:0}
- .home section.hero>canvas{height:220px!important;object-fit:cover!important}
+ .home section.hero>canvas{height:220px!important;margin:0!important;object-fit:cover!important}
  .home section.hero>div{padding:40px 20px 48px!important;transform:none!important;align-items:center!important;text-align:center!important}
  .home .headline{font-size:34px!important}
  .home #areas{padding:48px 20px!important}

@@ -127,54 +127,85 @@ function makeDots(cv, kind) {
  };
  return d;
 }
-// hero: an irregular 3D mesh ribbon, drawn at the screen's native resolution so lines stay crisp
+// hero: an irregular, volumetric 3D mesh (a thick twisted band), drawn at the screen's native resolution
 function makeMesh(cv) {
  let seed = 17; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, gauss = () => (rnd() + rnd() + rnd() - 1.5)/1.5;
- const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return k*k*(3-2*k); };
- // the ribbon's spine rises from lower left to upper right with a dip, a steep climb and a raised tip
- const spine = (u) => [-1 + 2*u, -0.13 + 0.24*sm(0.32, 0.68, u) - 0.05*Math.sin(u*6.2832) + 0.07*sm(0.86, 1, u), 0.22*Math.sin(u*4.7)];
+ const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return k*k*(3-2*k); }, TAU = 6.2832, DESIGN_H = 365;
+ // the spine rises from lower left to upper right with a dip, a climb and a raised tip
+ const spine = (u) => [-1 + 2*u, -0.13 + 0.24*sm(0.32, 0.68, u) - 0.05*Math.sin(u*TAU) + 0.07*sm(0.86, 1, u), 0.22*Math.sin(u*4.7)];
  const width = (u) => (0.15 + 0.08*Math.pow(Math.sin(u*9.4 + 0.6), 2)) * (0.35 + 0.65*Math.sqrt(Math.sin(Math.PI*Math.min(1, Math.max(0, u)))));
  const pts = [];
- for (let i = 0; i < 600; i++) {
+ for (let i = 0; i < 640; i++) {
   const r = rnd(); let u = r < 0.14 ? 0.2 + gauss()*0.07 : r < 0.28 ? 0.8 + gauss()*0.07 : r < 0.36 ? 0.24 + gauss()*0.03 : r < 0.44 ? 0.74 + gauss()*0.03 : rnd(); u = Math.max(0.005, Math.min(0.995, u));
-  pts.push({ u, v: rnd()*2 - 1, n: gauss()*0.04, p: rnd()*6.2832, r: rnd() > 0.94 ? 1.9 : 1.1 });
+  // a point on (or just inside) an oval cross-section, so the band has real thickness
+  pts.push({ u, a: rnd()*TAU, rr: 0.5 + 0.5*Math.sqrt(rnd()), p: rnd()*TAU, q: rnd()*TAU, k: 0.7 + rnd()*0.6, r: rnd() > 0.94 ? 1.8 : 1.05 });
  }
- // rest shape, used once to build a stable mesh of nearest-neighbour links
- const rest = pts.map((p) => { const s = spine(p.u), w = width(p.u)*p.v, th = 0.6*p.u + 0.9*Math.sin(p.u*3.3); return [s[0], s[1] + w*Math.cos(th), s[2] + w*Math.sin(th) + p.n]; });
- const edges = [], seen = new Set(), deg = new Uint8Array(pts.length);
+ const place = (p, t, o) => {
+  const u = p.u, s = spine(u), w = width(u)*(1 + 0.1*Math.sin(u*7 - t*0.006)), th = 0.6*u + 0.9*Math.sin(u*3.3 + t*0.0016);
+  const lx = Math.cos(p.a)*p.rr*w, ly = Math.sin(p.a)*p.rr*w*0.62, c = Math.cos(th), si = Math.sin(th);
+  // slow band-wide waves plus each point's own drift, so the surface moves organically
+  o[0] = s[0] + 0.012*Math.sin(t*0.005*p.k + p.p);
+  o[1] = s[1] + lx*c - ly*si + 0.035*Math.sin(u*9 - t*0.009) + 0.016*Math.sin(t*0.0063*p.k + p.q);
+  o[2] = s[2] + lx*si + ly*c + 0.06*Math.sin(u*6 + t*0.007) + 0.016*Math.cos(t*0.0057*p.k + p.p);
+  return o;
+ };
+ const rest = pts.map((p) => place(p, 0, [0, 0, 0]));
+ const d3 = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
+ const edges = [], L0 = [], adj = pts.map(() => new Set()), deg = new Uint8Array(pts.length);
  for (let i = 0; i < pts.length; i++) {
-  const near = []; for (let j = 0; j < pts.length; j++) if (j !== i) { const dx = rest[i][0]-rest[j][0], dy = rest[i][1]-rest[j][1], dz = rest[i][2]-rest[j][2]; near.push([dx*dx + dy*dy + dz*dz, j]); }
-  near.sort((a, b) => a[0] - b[0]);
-  for (let k = 0; k < 7; k++) { const [e, j] = near[k]; if (e > 0.03) break; const key = i < j ? i*1000 + j : j*1000 + i; if (!seen.has(key)) { seen.add(key); edges.push(i, j); deg[i]++; deg[j]++; } }
+  const near = []; for (let j = 0; j < pts.length; j++) if (j !== i) near.push([d3(rest[i], rest[j]), j]);
+  near.sort((x, y) => x[0] - y[0]);
+  for (let k = 0; k < 7; k++) { const [e, j] = near[k]; if (e > 0.19) break; if (!adj[i].has(j)) { adj[i].add(j); adj[j].add(i); edges.push(i, j); L0.push(e); deg[i]++; deg[j]++; } }
  }
- // denser areas pick up a deep teal tint
- const tint = edges.map((_, n) => n % 2 ? 0 : Math.min(1, Math.max(0, (deg[edges[n]] + deg[edges[n+1]] - 16)/8))).filter((_, n) => n % 2 === 0);
- const INK = [23,52,59], TEAL = [14,104,112], COLS = 3, ALPHAS = 12, groups = Array.from({ length: COLS*ALPHAS }, () => []);
+ // triangles of the mesh, filled faintly for a faceted mosaic surface
+ const tris = [];
+ for (let n = 0; n < edges.length; n += 2) { const i = Math.min(edges[n], edges[n+1]), j = Math.max(edges[n], edges[n+1]); adj[i].forEach((k) => { if (k > j && adj[j].has(k)) tris.push(i, j, k); }); }
+ const tint = []; for (let n = 0; n < edges.length; n += 2) tint.push(Math.min(1, Math.max(0, (deg[edges[n]] + deg[edges[n+1]] - 16)/8)));
+ const INK = [23,52,59], TEAL = [14,104,112], COLS = 3, ALPHAS = 10, WIDTHS = [0.4, 0.75, 1.05], FILLS = 8;
+ const lines = Array.from({ length: COLS*ALPHAS*WIDTHS.length }, () => []), faces = Array.from({ length: FILLS }, () => []);
  const colour = (c, a) => { const k = c/(COLS-1); return 'rgba(' + INK.map((v, i) => Math.round(v + (TEAL[i]-v)*k)).join(',') + ',' + a.toFixed(3) + ')'; };
- const ctx = cv.getContext('2d'), q = pts.map(() => [0, 0, 0, 0]);
+ const ctx = cv.getContext('2d'), P = pts.map(() => [0, 0, 0]), R = pts.map(() => [0, 0, 0]), q = pts.map(() => [0, 0, 0, 0, 0, 0]);
  let cw = 0, ch = 0, dpr = 1;
- const fit = () => { dpr = Math.min(3, window.devicePixelRatio || 1); cw = cv.clientWidth || 1280; ch = cv.clientHeight || 365; const bw = Math.round(cw*dpr), bh = Math.round(ch*dpr); if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } };
+ const fit = () => { dpr = Math.min(3, window.devicePixelRatio || 1); cw = cv.clientWidth || 1280; ch = cv.clientHeight || DESIGN_H; const bw = Math.round(cw*dpr), bh = Math.round(ch*dpr); if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } };
  fit(); window.addEventListener('resize', fit);
  const d = { cv, mouse: null, active: 0 };
- d.draw = (t) => {
-  if (cv.clientWidth && Math.abs(cv.clientWidth - cw) > 1) fit();
+ d.draw = (t0) => {
+  const t = t0*0.75; // 25% slower than the first version
+  if (cv.clientWidth && (Math.abs(cv.clientWidth - cw) > 1 || Math.abs(cv.clientHeight - ch) > 1)) fit();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const S = Math.min(cw*0.35, ch*1.3), cx = cw/2, cy = ch/2, m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const S = Math.min(cw*0.35, DESIGN_H*1.3), cx = cw/2, cy = ch/2, m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
   const yaw = 0.28*Math.sin(t*0.0011), pitch = 0.18 + 0.06*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   for (let i = 0; i < pts.length; i++) {
-   const p = pts[i], u = p.u, s = spine(u), w = width(u)*(1 + 0.12*Math.sin(u*7 - t*0.006))*p.v, th = 0.6*u + 0.9*Math.sin(u*3.3 + t*0.0016);
-   let x = s[0], y = s[1] + w*Math.cos(th) + 0.035*Math.sin(u*9 - t*0.009 + p.v*1.5), z = s[2] + w*Math.sin(th) + p.n + 0.06*Math.sin(u*6 + t*0.007);
-   y += Math.sin(t*0.004 + p.p)*0.006;
-   const xr = x*cyw + z*syw, zr = -x*syw + z*cyw, yr = y*cp - zr*sp, zz = y*sp + zr*cp, f = 3.2/(3.2 - zz);
-   let X = cx + xr*S*f, Y = cy - yr*S*f, lit = 0;
+   const v = place(pts[i], t, P[i]), xr = v[0]*cyw + v[2]*syw, zr = -v[0]*syw + v[2]*cyw, yr = v[1]*cp - zr*sp, zz = v[1]*sp + zr*cp, f = 3.2/(3.2 - zz);
+   R[i][0] = xr; R[i][1] = yr; R[i][2] = zz;
+   const X0 = cx + xr*S*f, Y0 = cy - yr*S*f; let X = X0, Y = Y0, lit = 0;
    if (m) { const ex = X - m[0], ey = Y - m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; X += ex/(e+1)*lit*22; Y += ey/(e+1)*lit*22; } }
-   const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit;
+   const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit; o[4] = X0; o[5] = Y0;
   }
-  for (let g = 0; g < groups.length; g++) groups[g].length = 0;
-  for (let n = 0, e = 0; n < edges.length; n += 2, e++) { const a = q[edges[n]], b = q[edges[n+1]], depth = 0.55 + 0.45*Math.max(0, Math.min(1, ((a[2] + b[2])*0.5 + 0.4)/0.8)), al = Math.min(1, (0.5 + Math.max(a[3], b[3])*0.4)*depth), k = Math.min(ALPHAS-1, (al*ALPHAS)|0), c = Math.round(tint[e]*(COLS-1)); groups[c*ALPHAS + k].push(a, b); }
-  ctx.lineWidth = 0.75; ctx.lineCap = 'round';
-  for (let g = 0; g < groups.length; g++) { const L = groups[g]; if (!L.length) continue; ctx.strokeStyle = colour((g/ALPHAS)|0, ((g % ALPHAS) + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
-  for (let i = 0; i < pts.length; i++) { const o = q[i], depth = 0.6 + 0.4*Math.max(0, Math.min(1, (o[2] + 0.4)/0.8)), c = deg[i] > 10 ? 1 : 0; ctx.fillStyle = colour(c, Math.min(1, 0.8*depth + o[3]*0.2)); ctx.beginPath(); ctx.arc(o[0], o[1], pts[i].r + o[3]*1.4, 0, 6.2832); ctx.fill(); }
+  const depthOf = (z) => 0.5 + 0.5*Math.max(0, Math.min(1, (z + 0.45)/0.9));
+  // faces: shaded by how squarely they face the viewer and by depth
+  for (let g = 0; g < FILLS; g++) faces[g].length = 0;
+  for (let n = 0; n < tris.length; n += 3) {
+   const A = R[tris[n]], B = R[tris[n+1]], C = R[tris[n+2]], ux = B[0]-A[0], uy = B[1]-A[1], uz = B[2]-A[2], vx = C[0]-A[0], vy = C[1]-A[1], vz = C[2]-A[2];
+   const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx, face = Math.abs(nz)/(Math.hypot(nx, ny, nz) || 1), light = Math.max(0, (ny*0.5 - nx*0.3)/(Math.hypot(nx, ny, nz) || 1));
+   const al = (0.02 + 0.06*face + 0.05*light)*depthOf((A[2] + B[2] + C[2])/3), g = Math.min(FILLS-1, (al/0.13*FILLS)|0);
+   faces[g].push(q[tris[n]], q[tris[n+1]], q[tris[n+2]]);
+  }
+  for (let g = 0; g < FILLS; g++) { const F = faces[g]; if (!F.length) continue; ctx.fillStyle = colour(0, (g + 0.5)/FILLS*0.13); ctx.beginPath(); for (let n = 0; n < F.length; n += 3) { ctx.moveTo(F[n][0], F[n][1]); ctx.lineTo(F[n+1][0], F[n+1][1]); ctx.lineTo(F[n+2][0], F[n+2][1]); ctx.closePath(); } ctx.fill(); }
+  // links: like strings, they thin and fade as they stretch, and thicken slightly when slack
+  for (let g = 0; g < lines.length; g++) lines[g].length = 0;
+  for (let n = 0, e = 0; n < edges.length; n += 2, e++) {
+   const i = edges[n], j = edges[n+1], a = q[i], b = q[j];
+   const s0 = Math.hypot(a[4]-b[4], a[5]-b[5]) || 1, s1 = Math.hypot(a[0]-b[0], a[1]-b[1]), stretch = (d3(P[i], P[j])/L0[e]) * (s1/s0);
+   const fade = Math.max(0, Math.min(1, 1 - (stretch - 1.04)*2.6)); if (fade <= 0.02) continue;
+   const al = Math.min(1, 0.55*depthOf((a[2] + b[2])*0.5)*fade), k = Math.min(ALPHAS-1, (al*ALPHAS)|0); if (k < 1) continue;
+   const wl = stretch < 0.94 ? 2 : stretch < 1.08 ? 1 : 0, c = Math.round(tint[e]*(COLS-1));
+   lines[(c*WIDTHS.length + wl)*ALPHAS + k].push(a, b);
+  }
+  ctx.lineCap = 'round';
+  for (let g = 0; g < lines.length; g++) { const L = lines[g]; if (!L.length) continue; const k = g % ALPHAS, wl = ((g/ALPHAS)|0) % WIDTHS.length, c = (g/(ALPHAS*WIDTHS.length))|0;
+   ctx.lineWidth = WIDTHS[wl]; ctx.strokeStyle = colour(c, (k + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
+  for (let i = 0; i < pts.length; i++) { const o = q[i], dp = depthOf(o[2]), c = deg[i] > 10 ? 1 : 0; ctx.fillStyle = colour(c, 0.85*dp); ctx.beginPath(); ctx.arc(o[0], o[1], pts[i].r*(0.75 + 0.35*dp), 0, TAU); ctx.fill(); }
  };
  return d;
 }
