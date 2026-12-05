@@ -11,9 +11,9 @@ function makeTexture(cv) {
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
  const form = rgb(T.form), base = new Uint8ClampedArray(W*H*4);
-   const rib = []; const P = 22; for (let x = 0; x < W; x++) { const ph = (x + 0.5)/P % 1, q = x/97*6.2832, sm = (v) => 0.5 + 0.5*Math.tanh(v), tw = Math.PI*2;
-  const lens = Math.sin(tw*(ph - 0.5)*0.5)*2, shift = lens*14 + Math.sin(q)*6, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a, gain = 1.03 - 0.08*ph + 0.025*Math.sin(q), add = g(26, 0.08, 0.11) + g(8, 0.55, 0.3) - g(16, 0.97, 0.07);
-  rib.push([shift, gain, add]); }
+    const rib = []; const P = 13; for (let x = 0; x < W; x++) { const ph = (x + 0.5)/P % 1, id = Math.floor((x + 0.5)/P), q = x/97*6.2832, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a;
+  const shift = Math.sin((ph - 0.5)*3.1416)*7 + Math.sin(q)*5, gain = 1.02 - 0.05*ph + 0.02*Math.sin(q), add = g(34, 0.035, 0.07) + g(10, 0.75, 0.22) - g(14, 0.97, 0.05);
+  rib.push([shift, gain, add, id, ph]); }
  let seed = 7;
  for (let y = 0; y < H; y++) {
   let n = 1; while (n < stops.length-1 && y > stops[n][0]) n++;
@@ -27,7 +27,7 @@ function makeTexture(cv) {
    if (inForm) { const fx = (sx - 640)*0.8, rad = Math.sqrt(fx*fx + fy*fy), e = (rad-270)/75; if (e*e < 5) { const ang = Math.atan2(fy, fx), s = (((ang*17 + rad/140) % 1) + 1) % 1; const a = Math.exp(-e*e) * Math.pow(s, 5) * (0.35 + 0.3*Math.sin(ang+2.4)); r += (form[0]-r)*a; g += (form[1]-g)*a; b += (form[2]-b)*a; } }
    seed = (seed*16807) % 2147483647;
    const grain = (seed % 7) - 3, i = (y*W + x)*4;
-   base[i] = r*m[1] + m[2] + grain; base[i+1] = g*m[1] + m[2] + grain; base[i+2] = b*m[1] + m[2] + grain; base[i+3] = 255;
+   const lg = Math.pow(Math.max(0, Math.sin(y/230 + m[3]*2.17 + Math.sin(m[3]*0.7)*2)), 7)*(0.25 + 0.75*m[4])*30, wm = Math.max(0, 1 - y/1200); base[i] = r*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.5; base[i+1] = g*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.8; base[i+2] = b*m[1] + m[2] + grain + lg*wm*0.35 + lg*(1-wm)*0.85; base[i+3] = 255;
   }
  }
  const full = ctx.createImageData(W, H); full.data.set(base); ctx.putImageData(full, 0, 0);
@@ -121,7 +121,7 @@ function kit(seed) {
   const rnd = rng(seed), L = [], jit = (j) => (rnd()-0.5)*j;
   const add = (p, a, c, extra) => { const o = { x: p[0], y: p[1], z: p[2], a, c: c || 0, s: 1 }; if (extra) Object.assign(o, extra); L.push(o); return o; };
   const K = { L, rnd, add };
-  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.18)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
+  K.edge = (pts, a, c, per, extra) => { for (let i = 1; i < pts.length; i++) { const l = len3(pts[i-1], pts[i]), n = Math.max(2, Math.round(l*(per || 90)*0.126)); for (let k = 0; k < n; k++) { const p = V(pts[i-1], pts[i], (k + rnd()*0.35)/n); add([p[0]+jit(0.004), p[1]+jit(0.004), p[2]+jit(0.004)], a*(0.8+rnd()*0.2), c, extra); } } };
   K.tube = (p0, p1, r, n, a, c) => { const d = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]], l = Math.hypot(...d), u = d.map((v) => v/l); let s = Math.abs(u[1]) > 0.9 ? [1,0,0] : [0,1,0]; let e1 = [u[1]*s[2]-u[2]*s[1], u[2]*s[0]-u[0]*s[2], u[0]*s[1]-u[1]*s[0]]; const m = Math.hypot(...e1); e1 = e1.map((v) => v/m); const e2 = [u[1]*e1[2]-u[2]*e1[1], u[2]*e1[0]-u[0]*e1[2], u[0]*e1[1]-u[1]*e1[0]];
     for (let i = 0; i < n; i++) { const t = rnd(), g = rnd()*TAU, nv = [0,1,2].map((k) => e1[k]*Math.cos(g) + e2[k]*Math.sin(g)), p = V(p0, p1, t); add([p[0]+nv[0]*r, p[1]+nv[1]*r, p[2]+nv[2]*r], a, c, { n: nv }); } };
   // surface of revolution from a [radius, height] profile
@@ -136,7 +136,7 @@ function kit(seed) {
     K.face([x0,y0,z1],[w,0,0],[0,h,0],q,a,c,edge); K.face([x1,y0,z0],[-w,0,0],[0,h,0],q,a,c,edge); K.face([x0,y1,z1],[w,0,0],[0,0,-d],q,a,c,edge); K.face([x0,y0,z0],[0,0,d],[0,h,0],q,a,c,edge); K.face([x1,y0,z1],[0,0,-d],[0,h,0],q,a,c,edge); };
   K.curve = (p, k) => { const o = []; for (let i = 0; i <= (k || 40); i++) { const t = i/(k || 40), u = 1-t; o.push([0,1,2].map((j) => u*u*u*p[0][j]+3*u*u*t*p[1][j]+3*u*t*t*p[2][j]+t*t*t*p[3][j])); } return o; };
   // holographic projector disc under a scene
-  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 40 : 70)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 36; i++) { const g = i/36*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
+  K.floor = (y, r) => { [1, 1.32, 1.62].forEach((m, i) => K.ring([0,y,0], r*m, Math.round(r*m*(i === 1 ? 28 : 49)), i === 1 ? 0.22 : 0.34, 4)); for (let i = 0; i < 25; i++) { const g = i/25*TAU, l = i%6 ? 0.04 : 0.13; K.edge([[Math.cos(g)*r*1.62, y, Math.sin(g)*r*1.62],[Math.cos(g)*(r*1.62+l), y, Math.sin(g)*(r*1.62+l)]], 0.4, 4, 90); } };
   return K;
 }
 function finish(K, view, labels, runs, live) {
@@ -405,7 +405,7 @@ class Component extends DCLogic {
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
-     if (this.tex) { const p = at(this.tex.cv, e), s = this.tex, nw = performance.now(); if (nw - (s.td || 0) >= 45) { s.td = nw; const v = s.last ? Math.min(1, Math.hypot(p[0]-s.last[0], p[1]-s.last[1])/40) : 0.3; s.last = p; s.drop(p[0], p[1], 0.1 + v*0.28); } }
+     { const tl = document.getElementById('torch'), top = document.getElementById('top'); if (tl && top) { const r = top.getBoundingClientRect(); this.torch = this.torch || { x: e.clientX - r.left, y: e.clientY - r.top, a: 0 }; this.torch.tx = e.clientX - r.left; this.torch.ty = e.clientY - r.top; this.torch.on = 1; } }
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
@@ -425,7 +425,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.torch) { const T = this.torch, tl = document.getElementById('torch'); T.x += (T.tx - T.x)*0.07; T.y += (T.ty - T.y)*0.07; T.a += (T.on - T.a)*0.05; if (tl) { tl.style.transform = 'translate(' + (T.x - 260).toFixed(1) + 'px,' + (T.y - 260).toFixed(1) + 'px)'; tl.style.opacity = T.a.toFixed(3); } } if (this.tex && this.tex.live > 0 && this.t % 2 === 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
