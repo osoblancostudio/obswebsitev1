@@ -1,5 +1,5 @@
 
-const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
+const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#05303A", 0.85], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5], [1010, 1480, 150, 420, "#E3A867", 0.34], [180, 960, 120, 380, "#78D6D0", 0.40], [820, 760, 110, 300, "#C9F0EA", 0.36], [420, 2020, 130, 330, "#E6B070", 0.30]], "form": "#8CCBD0", "heroDot": "#0B2229", "dot": "#CFE6E9"};
 const NARROW = window.innerWidth < 760;
 let W = NARROW ? 640 : 1280; const H = 2480, C = 8;
 const rgb = (h) => [1,3,5].map((i) => parseInt(h.slice(i, i+2), 16));
@@ -11,7 +11,9 @@ function makeTexture(cv) {
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
  const form = rgb(T.form), base = new Uint8ClampedArray(W*H*4);
- const rib = []; for (let x = 0; x < W; x++) { const w = x + 3*Math.sin(x/47) + 2*Math.sin(x/19), p = w/13*6.2832, q = w/83*6.2832; rib.push([Math.sin(p)*5 + Math.sin(q)*10, 1 + 0.024*Math.sin(p) + 0.014*Math.sin(q), 0]); }
+  const rib = []; for (let x = 0; x < W; x++) { const w = x + 1.2*Math.sin(x/61), ph = ((w/14) % 1 + 1) % 1, g = (a, c, k) => Math.exp(-Math.pow((ph - c)/k, 2))*a, q = w/97*6.2832;
+  const id = Math.floor(w/14), hs = Math.sin(id*12.9898)*43758.5453, hv = hs - Math.floor(hs), shift = (ph - 0.5)*32 + Math.sin(q)*9 + (hv-0.5)*14, gain = 1.04 - 0.11*ph + 0.03*Math.sin(q) + (hv-0.5)*0.12, add = g(40, 0.05, 0.045) + g(12, 0.5, 0.22) - g(24, 0.96, 0.035) - g(8, 0.9, 0.05);
+  rib.push([shift, gain, add]); }
  let seed = 7;
  for (let y = 0; y < H; y++) {
   let n = 1; while (n < stops.length-1 && y > stops[n][0]) n++;
@@ -21,7 +23,7 @@ function makeTexture(cv) {
   const fy = y - 1130, inForm = false;
   for (let x = 0; x < W; x++) {
    const m = rib[x], sx = x + m[0]; let r = row[0], g = row[1], b = row[2];
-   for (let j = 0; j < near.length; j++) { const o = near[j], u = (sx-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const a = o.a*Math.exp(-d*1.4); r += (o.c[0]-r)*a; g += (o.c[1]-g)*a; b += (o.c[2]-b)*a; } }
+   for (let j = 0; j < near.length; j++) { const o = near[j], u = (sx-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const a = o.a*Math.exp(-d*2.3); r += (o.c[0]-r)*a; g += (o.c[1]-g)*a; b += (o.c[2]-b)*a; } }
    if (inForm) { const fx = (sx - 640)*0.8, rad = Math.sqrt(fx*fx + fy*fy), e = (rad-270)/75; if (e*e < 5) { const ang = Math.atan2(fy, fx), s = (((ang*17 + rad/140) % 1) + 1) % 1; const a = Math.exp(-e*e) * Math.pow(s, 5) * (0.35 + 0.3*Math.sin(ang+2.4)); r += (form[0]-r)*a; g += (form[1]-g)*a; b += (form[2]-b)*a; } }
    seed = (seed*16807) % 2147483647;
    const grain = (seed % 7) - 3, i = (y*W + x)*4;
@@ -90,21 +92,21 @@ function makeRing(cv) {
  return r;
 }
 function makeDots(cv, kind) {
- const w = kind === 'hero' ? 1280 : 700, h = kind === 'hero' ? 430 : 560; cv.width = w; cv.height = h;
+ const w = kind === 'hero' ? 1280 : 700, h = kind === 'hero' ? 400 : 560; cv.width = w; cv.height = h;
  let seed = kind === 'hero' ? 11 : 29; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
  const centres = [[210,150],[500,230],[280,420]], pts = [];
- if (kind === 'hero') for (let i = 0; i < 130; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.6); pts.push({ x: w/2 + Math.cos(a)*r*470, y: h/2 + Math.sin(a)*r*185, g: -1 }); }
+ if (kind === 'hero') for (let i = 0; i < 120; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.62); pts.push({ x: w/2 + Math.cos(a)*r*590, y: h/2 + Math.sin(a)*r*165, g: -1 }); }
  else centres.forEach((c, g) => { for (let i = 0; i < 48; i++) { const a = rnd()*6.2832, r = Math.pow(rnd(), 0.7)*125; pts.push({ x: c[0] + Math.cos(a)*r, y: c[1] + Math.sin(a)*r, g }); } });
- pts.forEach((p) => { p.p = rnd()*6.2832; p.s = 0.5 + rnd(); p.r = rnd() > 0.92 ? (kind === 'hero' ? 3.5 : 2.6) : (kind === 'hero' ? 1.7 : 1.1); });
+ pts.forEach((p) => { p.p = rnd()*6.2832; p.s = 0.5 + rnd(); p.r = rnd() > 0.92 ? (kind === 'hero' ? 6.5 : 2.6) : (kind === 'hero' ? 3.2 : 1.1); });
  const ctx = cv.getContext('2d'), ink = rgb(kind === 'hero' ? T.heroDot : T.dot).join(',');
  const d = { cv, mouse: null, active: 0 };
  d.draw = (t) => {
   ctx.clearRect(0, 0, w, h); const m = d.mouse;
-  const q = pts.map((p) => { let x = p.x + Math.sin(t*0.004*p.s + p.p)*9, y = p.y + Math.cos(t*0.003*p.s + p.p)*9, lit = 0; if (m) { const ex = x-m[0], ey = y-m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; x += ex/(e+1)*lit*22; y += ey/(e+1)*lit*22; } } return [x, y, p, lit]; });
-  ctx.lineWidth = kind === 'hero' ? 1.05 : 0.7;
-  for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < 3600) { const on = kind !== 'hero' && q[i][2].g === d.active && q[j][2].g === d.active; ctx.strokeStyle = 'rgba(' + ink + ',' + ((1 - e/3600) * ((kind === 'hero' ? 0.36 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0))) + ')'; ctx.beginPath(); ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[j][0], q[j][1]); ctx.stroke(); } }
+  const q = pts.map((p) => { let x = p.x + Math.sin(t*0.004*p.s + p.p)*11, y = p.y + Math.cos(t*0.003*p.s + p.p)*11, lit = 0; if (m) { const ex = x-m[0], ey = y-m[1], e = Math.hypot(ex, ey); if (e < 170) { lit = 1 - e/170; x += ex/(e+1)*lit*22; y += ey/(e+1)*lit*22; } } return [x, y, p, lit]; });
+  ctx.lineWidth = kind === 'hero' ? 1.6 : 0.7; const LK = kind === 'hero' ? 112*112 : 3600;
+  for (let i = 0; i < q.length; i++) for (let j = i+1; j < q.length; j++) { const ex = q[i][0]-q[j][0], ey = q[i][1]-q[j][1], e = ex*ex + ey*ey; if (e < LK) { const on = kind !== 'hero' && q[i][2].g === d.active && q[j][2].g === d.active; ctx.strokeStyle = 'rgba(' + ink + ',' + ((1 - e/LK) * ((kind === 'hero' ? 0.5 : 0.2) + q[i][3]*0.6 + (on ? 0.4 : 0))) + ')'; ctx.beginPath(); ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[j][0], q[j][1]); ctx.stroke(); } }
   if (kind !== 'hero') { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(' + ink + ',0.5)'; ctx.beginPath(); ctx.moveTo(centres[0][0], centres[0][1]); ctx.lineTo(centres[1][0], centres[1][1]); ctx.lineTo(centres[2][0], centres[2][1]); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(centres[d.active][0], centres[d.active][1], 142, 0, 6.2832); ctx.stroke(); }
-  q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.85 + v[3]*0.15 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 1.9 : 1.4), 0, 6.2832); ctx.fill(); });
+  q.forEach((v) => { const on = kind !== 'hero' && v[2].g === d.active; ctx.shadowColor = kind === 'hero' ? 'rgba(255,255,255,0.55)' : 'transparent'; ctx.shadowBlur = kind === 'hero' ? 7 : 0; ctx.fillStyle = 'rgba(' + ink + ',' + (kind === 'hero' ? 0.92 + v[3]*0.08 : on ? 0.95 : 0.4) + ')'; ctx.beginPath(); ctx.arc(v[0], v[1], v[2].r + v[3]*(kind === 'hero' ? 2.6 : 1.4), 0, 6.2832); ctx.fill(); });
  };
  return d;
 }
@@ -259,7 +261,7 @@ function place(p, t, C, runs) {
   if (n) { const nz0 = -n[0]*C.sy + n[2]*C.cy, nz = n[1]*C.sp + nz0*C.cp, rim = 1 - Math.abs(nz); a = a*(0.3 + 1.35*rim*rim + Math.max(0, n[1]*0.75 - n[0]*0.25)*0.55)*(nz < 0 ? 0.45 : 1); }
   a *= Math.max(0.45, Math.min(1.25, 1 + q[3]*0.2))*C.v.gain;
   if (p.tw !== undefined && !p.fall) a *= 0.8 + 0.2*Math.sin(t*0.03 + p.tw);
-  if (q[2] > 1.16) s = 2;
+  if (q[2] > 1.04) s = 2;
   if (p.path) { const run = runs[p.path], gap = run + 1.1, back = (t*0.011 + p.path.charCodeAt(1)*0.53) % gap - p.s; if (back >= 0 && back < 0.5) { const lit = 1 - back/0.5; a = a*0.8 + lit; if (lit > 0.55) { s = 2; c = p.c === 2 ? 3 : 3; } if (lit > 0.9) { c = 1; s = 3; } } }
   return [q[0], q[1], s, Math.min(1, a), c];
 }
@@ -344,8 +346,8 @@ function grain(m, slot, i, t) {
 function plot(d, x, y, s, a, c) {
   x |= 0; y |= 0; if (x < 1 || y < 1 || x >= W-3 || y >= H-3) return; const col = COL[c];
   const put = (i, al) => { if (al > d[i+3]*0.6) { d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; } d[i+3] += al; };
-  const i = (y*W + x)*4, v = a*255;
-  put(i, v); if (s >= 2) { put(i+4, v); put(i+W*4, v); put(i+W*4+4, v*0.85); } else { put(i+4, v*0.28); put(i+W*4, v*0.28); }
+  const i = (y*W + x)*4, v = Math.min(1, a*1.3)*255;
+  put(i, v); if (s >= 2) { put(i+4, v); put(i+W*4, v); put(i+W*4+4, v*0.9); } else { put(i+4, v*0.5); put(i+W*4, v*0.5); put(i+W*4+4, v*0.22); }
   if (s >= 3) { put(i-4, v*0.5); put(i+8, v*0.5); put(i-W*4, v*0.5); put(i+W*8, v*0.5); }
 }
 function makeMorph(cv) {
@@ -378,7 +380,7 @@ function makeMorph(cv) {
     }
     ctx.putImageData(img, 0, 0);
     sx.clearRect(0, 0, 210, 186); sx.drawImage(cv, 0, 0, 210, 186);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75; ctx.drawImage(small, 0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32; ctx.drawImage(small, 0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     if (C && d.form > 0.5 && !(cv.clientWidth > 0 && cv.clientWidth < 520)) { const o = (d.form - 0.5)*2; ctx.font = "500 19px 'Chakra Petch', sans-serif"; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px'; ctx.lineWidth = 1;
       scene.labels.forEach((l) => { const q = project(C, l.at[0], l.at[1], l.at[2]), ex = q[0] + l.to[0]*0.62, ey = q[1] + l.to[1]*0.62, right = l.to[0] >= 0, w = (ctx.measureText(l.text) || {}).width || l.text.length*13;
         ctx.strokeStyle = 'rgba(191,232,238,' + 0.5*o + ')'; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.lineTo(ex + (right ? w : -w), ey); ctx.stroke();
@@ -414,7 +416,7 @@ class Component extends DCLogic {
    this.api.holoLeave = () => { if (this.holo) this.holo.mouse = null; };
   }
   const on = this.state && this.state.on !== undefined ? this.state.on : -1, out = Object.assign({}, this.api);
-  out.logoW = this.props.logoSize ?? 150; out.pace = this.props.breathSeconds ?? 10; out.depth = this.props.breathStrength ?? 0.5; out.tagAlign = this.props.taglineAlign ?? 'center'; out.tagFlex = { left: 'flex-start', right: 'flex-end' }[out.tagAlign] || 'center'; out.tagX = this.props.taglineX ?? 0; out.tagY = this.props.taglineY ?? 0;
+  out.logoW = this.props.logoSize ?? 150; out.pace = this.props.breathSeconds ?? 16; out.depth = this.props.breathStrength ?? 0.5; out.tagAlign = this.props.taglineAlign ?? 'center'; out.tagFlex = { left: 'flex-start', right: 'flex-end' }[out.tagAlign] || 'center'; out.tagX = this.props.taglineX ?? 0; out.tagY = this.props.taglineY ?? 0;
   [0,1,2].forEach((n) => { out['op' + n] = n === on ? 1 : on < 0 ? 0.85 : 0.5; out['sel' + n] = n === on; out['pad' + n] = n === 2 ? '12px' : '16px'; });
   return out;
  }
@@ -422,7 +424,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.tex && this.tex.live > 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.tex && this.tex.live > 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t*0.55, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t*0.5)); if (this.holo && this.seen) this.holo.draw(this.t*0.55); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
