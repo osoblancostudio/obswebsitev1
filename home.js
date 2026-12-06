@@ -1,5 +1,5 @@
 
-const T = {"stops": [[0, "#F7F9F9"], [60, "#EFF4F4"], [230, "#B2C3C5"], [390, "#587A7F"], [560, "#1C464D"], [740, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
+const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
 const NARROW = window.innerWidth < 760;
 let W = NARROW ? 640 : 1280; const H = 2480, C = 8;
 const rgb = (h) => [1,3,5].map((i) => parseInt(h.slice(i, i+2), 16));
@@ -44,14 +44,19 @@ function makeLight(cv) {
  for (let n = 0; n < 30; n++) {
   const k = Math.floor(rnd()*(xs.length-1)), centre = rnd() < 0.5 ? (xs[k] + xs[k+1])/2 : xs[k], w = 10 + Math.pow(rnd(), 1.6)*90;
   const y0 = (n < 9 ? 180 : 380) + rnd()*(n < 9 ? 300 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
-  shafts.push({ x: centre, img: sprite(w, y0, y1, cols[Math.floor(rnd()*cols.length)], 1), a: (n < 9 ? 0.16 : 0.1) + Math.pow(rnd(), 1.5)*0.42, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.12 + rnd()*0.25, bp: rnd()*6.28, drift: 4 + rnd()*14 });
+  shafts.push({ x: centre, img: sprite(w, y0, y1, cols[0], 1), img2: sprite(w, y0, y1, cols[3], 1), a: (n < 9 ? 0.18 : 0.13) + Math.pow(rnd(), 1.5)*0.45, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.4 + rnd()*0.3, bp: rnd()*6.28, cp: rnd()*6.28, drift: 4 + rnd()*14 });
  }
  // two broad, faint washes that travel slowly across the whole page
  [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, y0, y1, cols[2], 1.4), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320, wash: true }));
  const l = { cv };
  l.draw = (t) => {
   const s = t/60; ctx.clearRect(0, 0, LW, LH);
-  for (const f of shafts) { const x = (f.x + Math.sin(s*f.sp + f.ph)*f.drift)*sx; ctx.globalAlpha = Math.max(0, f.a*(1 - f.br + f.br*Math.sin(s*f.sp*5.3 + f.bp))); ctx.drawImage(f.img, x - f.img.width/2, 0); }
+  for (const f of shafts) {
+   const x = (f.x + Math.sin(s*f.sp + f.ph)*f.drift)*sx, b = 0.5 + 0.5*Math.sin(s*f.sp*5.3 + f.bp), al = Math.max(0, f.a*(1 - f.br + f.br*b*b*1.35));
+   if (!f.img2) { ctx.globalAlpha = al; ctx.drawImage(f.img, x - f.img.width/2, 0); continue; }
+   const mix = 0.5 + 0.5*Math.sin(s*0.11 + f.cp); // each shaft slowly shifts between white and teal light
+   ctx.globalAlpha = Math.min(1, al*mix); ctx.drawImage(f.img, x - f.img.width/2, 0); ctx.globalAlpha = Math.min(1, al*(1 - mix)*1.15); ctx.drawImage(f.img2, x - f.img2.width/2, 0);
+  }
   ctx.globalAlpha = 1;
  };
  return l;
@@ -62,6 +67,7 @@ function glassSVG() {
  o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (NARROW ? 560 : 1280) + ' 2480" preserveAspectRatio="none"><defs>',
   '<linearGradient id="e" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#16363C" stop-opacity="0.13"/><stop offset="0.08" stop-color="#16363C" stop-opacity="0.1"/><stop offset="0.16" stop-color="#E4F2F3" stop-opacity="0.06"/><stop offset="0.3" stop-color="#E4F2F3" stop-opacity="0.2"/><stop offset="0.7" stop-color="#E4F2F3" stop-opacity="0.15"/><stop offset="1" stop-color="#E4F2F3" stop-opacity="0.1"/></linearGradient>',
   '<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/><stop offset="0.12" stop-color="#FFFFFF" stop-opacity="0.12"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>',
+  '<linearGradient id="l" x1="0" x2="1"><stop offset="0" stop-color="#EAF6F7" stop-opacity="0"/><stop offset="1" stop-color="#EAF6F7" stop-opacity="0.07"/></linearGradient>',
   '<linearGradient id="s" x1="0" x2="1"><stop offset="0" stop-color="#021014" stop-opacity="0.12"/><stop offset="1" stop-color="#021014" stop-opacity="0"/></linearGradient>',
   '<linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.045"/><stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.75" stop-color="#021014" stop-opacity="0.025"/><stop offset="1" stop-color="#021014" stop-opacity="0.07"/></linearGradient>',
   '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F6F7" stop-opacity="0"/><stop offset="0.5" stop-color="#E8F6F7" stop-opacity="0.55"/><stop offset="1" stop-color="#E8F6F7" stop-opacity="0"/></linearGradient>',
@@ -71,9 +77,7 @@ function glassSVG() {
   const x = xs[i].toFixed(1), w = xs[i+1] - xs[i];
   if (w > 26 && rnd() < 0.6) o.push('<rect x="' + x + '" y="0" width="' + w.toFixed(1) + '" height="2480" fill="url(#g)"/>');
   o.push('<rect x="' + x + '" y="0" width="' + Math.min(9, w*0.4).toFixed(1) + '" height="2480" fill="url(#s)" opacity="' + (0.4 + rnd()*0.6).toFixed(2) + '"/>');
-  front.push('<path d="M' + x + ' 0V2480" stroke="url(#e)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-opacity="' + (0.45 + rnd()*0.55).toFixed(2) + '"/>');
-  front.push('<path d="M' + (xs[i] + 1.2).toFixed(1) + ' 0V2480" stroke="url(#h)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-opacity="' + (0.3 + rnd()*0.7).toFixed(2) + '"/>');
-  if (rnd() < 0.22) { const y = 520 + rnd()*1800, hgt = 120 + rnd()*420, bw = 1.5 + rnd()*3; o.push('<rect x="' + (xs[i] - bw/2).toFixed(1) + '" y="' + y.toFixed(0) + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(0) + '" fill="url(#b)" opacity="' + (0.35 + rnd()*0.5).toFixed(2) + '"/>'); }
+  o.push('<rect x="' + (xs[i] - Math.min(14, w*0.5)).toFixed(1) + '" y="0" width="' + Math.min(14, w*0.5).toFixed(1) + '" height="2480" fill="url(#l)" opacity="' + (0.4 + rnd()*0.6).toFixed(2) + '"/>');
  }
  o.push('</g>', front.join(''), '</svg>');
  return 'url("data:image/svg+xml,' + encodeURIComponent(o.join('')) + '")';
