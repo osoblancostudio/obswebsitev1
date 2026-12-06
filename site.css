@@ -24,7 +24,7 @@ img{max-width:100%}
 @media (hover:none){.mika .hov{display:none}}
 
 @media (max-width:960px){
- .home #top>canvas:nth-of-type(2){display:none!important}
+ .home #top>canvas.ringcv{display:none!important}
  .home #services{flex-direction:column;align-items:stretch!important;gap:18px!important;padding:40px 20px!important}
  .home #work{max-width:640px;width:100%!important;margin:0 auto;flex:none!important}
  .home #services>div:last-child{max-width:640px!important;width:100%;margin:0 auto;flex:none!important}

@@ -1,61 +1,82 @@
 
-const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
+const T = {"stops": [[0, "#F7F9F9"], [60, "#EFF4F4"], [230, "#B2C3C5"], [390, "#587A7F"], [560, "#1C464D"], [740, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
 const NARROW = window.innerWidth < 760;
 let W = NARROW ? 640 : 1280; const H = 2480, C = 8;
 const rgb = (h) => [1,3,5].map((i) => parseInt(h.slice(i, i+2), 16));
+// background, layer 1: the teal gradient, colour pools and fine grain, baked once
 function makeTexture(cv) {
  cv.width = W; cv.height = H;
- const ctx = cv.getContext('2d'), gw = Math.floor(W/C) + 2, gh = Math.floor(H/C) + 2;
+ const ctx = cv.getContext('2d');
  // on phones the light top is shorter, so the headline always sits on deep teal
- const early = [0, 40, 90, 150, 220, 300];
+ const early = [0, 30, 70, 120, 180, 250];
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
- const form = rgb(T.form), base = new Uint8ClampedArray(W*H*4);
- const rib = []; for (let x = 0; x < W; x++) { const w = x + 3*Math.sin(x/47) + 2*Math.sin(x/19), p = w/13*6.2832, q = w/83*6.2832; rib.push([Math.sin(p)*5 + Math.sin(q)*10, 1 + 0.024*Math.sin(p) + 0.014*Math.sin(q), 0]); }
- let seed = 7;
+ const img = ctx.createImageData(W, H), px = img.data; let seed = 7;
  for (let y = 0; y < H; y++) {
   let n = 1; while (n < stops.length-1 && y > stops[n][0]) n++;
   const A = stops[n-1], B = stops[n]; let k = Math.min(1, Math.max(0, (y-A[0])/(B[0]-A[0]))); k = k*k*(3-2*k);
-  const row = [0,1,2].map((i) => A[1][i] + (B[1][i]-A[1][i])*k);
-  const near = blobs.filter((b) => Math.abs(y-b.y) < b.ry*2.4);
-  const fy = y - 1130, inForm = false;
+  const row = [0,1,2].map((i) => A[1][i] + (B[1][i]-A[1][i])*k), near = blobs.filter((b) => Math.abs(y-b.y) < b.ry*2.4);
   for (let x = 0; x < W; x++) {
-   const m = rib[x], sx = x + m[0]; let r = row[0], g = row[1], b = row[2];
-   for (let j = 0; j < near.length; j++) { const o = near[j], u = (sx-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const a = o.a*Math.exp(-d*1.4); r += (o.c[0]-r)*a; g += (o.c[1]-g)*a; b += (o.c[2]-b)*a; } }
-   if (inForm) { const fx = (sx - 640)*0.8, rad = Math.sqrt(fx*fx + fy*fy), e = (rad-270)/75; if (e*e < 5) { const ang = Math.atan2(fy, fx), s = (((ang*17 + rad/140) % 1) + 1) % 1; const a = Math.exp(-e*e) * Math.pow(s, 5) * (0.35 + 0.3*Math.sin(ang+2.4)); r += (form[0]-r)*a; g += (form[1]-g)*a; b += (form[2]-b)*a; } }
-   seed = (seed*16807) % 2147483647;
-   const grain = (seed % 7) - 3, i = (y*W + x)*4;
-   base[i] = r*m[1] + m[2] + grain; base[i+1] = g*m[1] + m[2] + grain; base[i+2] = b*m[1] + m[2] + grain; base[i+3] = 255;
+   let r = row[0], g = row[1], b = row[2];
+   for (let j = 0; j < near.length; j++) { const o = near[j], u = (x-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const al = o.a*Math.exp(-d*1.4); r += (o.c[0]-r)*al; g += (o.c[1]-g)*al; b += (o.c[2]-b)*al; } }
+   seed = (seed*16807) % 2147483647; const grain = (seed % 5) - 2, i = (y*W + x)*4;
+   px[i] = r + grain; px[i+1] = g + grain; px[i+2] = b + grain; px[i+3] = 255;
   }
  }
- const full = ctx.createImageData(W, H); full.data.set(base); ctx.putImageData(full, 0, 0);
- const s = { cv, gw, gh, a: new Float32Array(gw*gh), b: new Float32Array(gw*gh), gx: new Float32Array(gw*gh), gy: new Float32Array(gw*gh), live: 0, prev: null };
- s.drop = (px, py, f) => { const cx = Math.round(px/C), cy = Math.round(py/C); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = cx+i, y = cy+j, d = Math.sqrt(i*i+j*j); if (x > 0 && y > 0 && x < gw-1 && y < gh-1 && d <= 4) s.a[y*gw+x] += f*(Math.cos(d/4*Math.PI)+1)*0.5; } s.live = 120; };
- s.step = () => {
-  const a = s.a, b = s.b, gx = s.gx, gy = s.gy;
-  for (let y = 1; y < gh-1; y++) for (let x = 1; x < gw-1; x++) { const i = y*gw+x; b[i] = ((a[i-1]+a[i+1]+a[i-gw]+a[i+gw])*0.5 - b[i])*0.95; }
-  s.a = b; s.b = a; s.live--;
-  const now = new Set(), TW = Math.ceil(W/128);
-  for (let y = 1; y < gh-1; y++) for (let x = 1; x < gw-1; x++) { const i = y*gw+x; if (s.live <= 0) { b[i] = 0; a[i] = 0; } gx[i] = b[i+1]-b[i-1]; gy[i] = b[i+gw]-b[i-gw];
-   if (Math.abs(gx[i]) + Math.abs(gy[i]) > 0.025) { for (let oy = -1; oy <= 1; oy += 2) for (let ox = -1; ox <= 1; ox += 2) { const tx = Math.floor(((x+ox)*C)/128), ty = Math.floor(((y+oy)*C)/128); if (tx >= 0 && ty >= 0 && tx < TW && ty*128 < H) now.add(ty*TW + tx); } } }
-  const all = new Set(now); if (s.prev) s.prev.forEach((k) => all.add(k)); s.prev = now;
-  all.forEach((k) => { const tx = k % TW, ty = (k - tx)/TW; s.draw([tx*128, ty*128, Math.min(W, tx*128+128), Math.min(H, ty*128+128)]); });
+ ctx.putImageData(img, 0, 0);
+ return { cv };
+}
+// the glass: panel edges shared by the light shafts (behind) and the glass layer (in front)
+const PANELS = (() => { let seed = 101; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, xs = []; let x = -20 + rnd()*30;
+ while (x < 1300) { xs.push(x); const r = rnd(); x += r < 0.35 ? 10 + rnd()*22 : r < 0.8 ? 34 + rnd()*60 : 100 + rnd()*90; } return { xs, rnd }; })();
+// background, layer 2: soft shafts of light behind the glass that drift and breathe slowly;
+// drawn small and stretched, since light this soft needs no detail, so it costs almost nothing per frame
+function makeLight(cv) {
+ const LW = Math.round(W/4), LH = Math.round(H/8), sx = LW/1280, rnd = PANELS.rnd; cv.width = LW; cv.height = LH;
+ const ctx = cv.getContext('2d'), cols = [[216,236,238],[159,208,212],[191,224,227],[140,203,208]], shafts = [];
+ const sprite = (w, y0, y1, col, soft) => {
+  const sw = Math.max(3, Math.ceil(w*sx*3)), c = document.createElement('canvas'); c.width = sw; c.height = LH; const g = c.getContext('2d'), im = g.createImageData(sw, LH), d = im.data;
+  for (let y = 0; y < LH; y++) { const Y = y*8, v = Math.min(1, Math.max(0, (Y - y0)/280))*Math.min(1, Math.max(0, (y1 - Y)/420)), vv = v*v*(3-2*v);
+   for (let x = 0; x < sw; x++) { const u = (x - sw/2)/(w*sx*0.5*soft), h = Math.exp(-u*u*2.2), i = (y*sw + x)*4; d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; d[i+3] = 255*h*vv; } }
+  g.putImageData(im, 0, 0); return c;
  };
- s.draw = (box) => {
-  const bw = box[2]-box[0], bh = box[3]-box[1], img = ctx.createImageData(bw, bh), d = img.data, gx = s.gx, gy = s.gy;
-  let o = 0;
-  for (let y = box[1]; y < box[3]; y++) { const fy = y/C, cy = fy|0, ty = fy-cy;
-   for (let x = box[0]; x < box[2]; x++, o += 4) { const fx = x/C, cx = fx|0, tx = fx-cx, k = cy*gw+cx;
-    const ax = gx[k]+(gx[k+1]-gx[k])*tx, bx = gx[k+gw]+(gx[k+gw+1]-gx[k+gw])*tx, ay = gy[k]+(gy[k+1]-gy[k])*tx, by = gy[k+gw]+(gy[k+gw+1]-gy[k+gw])*tx;
-    const dx = ax+(bx-ax)*ty, dy = ay+(by-ay)*ty;
-    let u = (x + dx*17)|0, v = (y + dy*17)|0; u = u < 0 ? 0 : u >= W ? W-1 : u; v = v < 0 ? 0 : v >= H ? H-1 : v;
-    const j = (v*W+u)*4, sp = (dx+dy)*-9;
-    d[o] = base[j]+sp; d[o+1] = base[j+1]+sp; d[o+2] = base[j+2]+sp; d[o+3] = 255;
-   }
-  }
-  ctx.putImageData(img, box[0], box[1]);
+ const xs = PANELS.xs;
+ for (let n = 0; n < 30; n++) {
+  const k = Math.floor(rnd()*(xs.length-1)), centre = rnd() < 0.5 ? (xs[k] + xs[k+1])/2 : xs[k], w = 10 + Math.pow(rnd(), 1.6)*90;
+  const y0 = (n < 9 ? 180 : 380) + rnd()*(n < 9 ? 300 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
+  shafts.push({ x: centre, img: sprite(w, y0, y1, cols[Math.floor(rnd()*cols.length)], 1), a: (n < 9 ? 0.16 : 0.1) + Math.pow(rnd(), 1.5)*0.42, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.12 + rnd()*0.25, bp: rnd()*6.28, drift: 4 + rnd()*14 });
+ }
+ // two broad, faint washes that travel slowly across the whole page
+ [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, y0, y1, cols[2], 1.4), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320, wash: true }));
+ const l = { cv };
+ l.draw = (t) => {
+  const s = t/60; ctx.clearRect(0, 0, LW, LH);
+  for (const f of shafts) { const x = (f.x + Math.sin(s*f.sp + f.ph)*f.drift)*sx; ctx.globalAlpha = Math.max(0, f.a*(1 - f.br + f.br*Math.sin(s*f.sp*5.3 + f.bp))); ctx.drawImage(f.img, x - f.img.width/2, 0); }
+  ctx.globalAlpha = 1;
  };
- return s;
+ return l;
+}
+// background, layer 3: crisp glass panel edges as vector art, sharp at any screen density
+function glassSVG() {
+ const rnd = PANELS.rnd, xs = PANELS.xs, o = [];
+ o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 2480" preserveAspectRatio="none"><defs>',
+  '<linearGradient id="e" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#16363C" stop-opacity="0.13"/><stop offset="0.08" stop-color="#16363C" stop-opacity="0.1"/><stop offset="0.16" stop-color="#E4F2F3" stop-opacity="0.06"/><stop offset="0.3" stop-color="#E4F2F3" stop-opacity="0.2"/><stop offset="0.7" stop-color="#E4F2F3" stop-opacity="0.15"/><stop offset="1" stop-color="#E4F2F3" stop-opacity="0.1"/></linearGradient>',
+  '<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/><stop offset="0.12" stop-color="#FFFFFF" stop-opacity="0.12"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>',
+  '<linearGradient id="s" x1="0" x2="1"><stop offset="0" stop-color="#021014" stop-opacity="0.12"/><stop offset="1" stop-color="#021014" stop-opacity="0"/></linearGradient>',
+  '<linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.045"/><stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.75" stop-color="#021014" stop-opacity="0.025"/><stop offset="1" stop-color="#021014" stop-opacity="0.07"/></linearGradient>',
+  '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F6F7" stop-opacity="0"/><stop offset="0.5" stop-color="#E8F6F7" stop-opacity="0.55"/><stop offset="1" stop-color="#E8F6F7" stop-opacity="0"/></linearGradient>',
+  '<linearGradient id="mg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#fff" stop-opacity="0.18"/><stop offset="0.1" stop-color="#fff" stop-opacity="0.25"/><stop offset="0.24" stop-color="#fff" stop-opacity="1"/></linearGradient><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="2480"><rect width="1280" height="2480" fill="url(#mg)"/></mask></defs><g mask="url(#m)">');
+ const front = [];
+ for (let i = 0; i < xs.length - 1; i++) {
+  const x = xs[i].toFixed(1), w = xs[i+1] - xs[i];
+  if (w > 26 && rnd() < 0.6) o.push('<rect x="' + x + '" y="0" width="' + w.toFixed(1) + '" height="2480" fill="url(#g)"/>');
+  o.push('<rect x="' + x + '" y="0" width="' + Math.min(9, w*0.4).toFixed(1) + '" height="2480" fill="url(#s)" opacity="' + (0.4 + rnd()*0.6).toFixed(2) + '"/>');
+  front.push('<path d="M' + x + ' 0V2480" stroke="url(#e)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-opacity="' + (0.45 + rnd()*0.55).toFixed(2) + '"/>');
+  front.push('<path d="M' + (xs[i] + 1.2).toFixed(1) + ' 0V2480" stroke="url(#h)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-opacity="' + (0.3 + rnd()*0.7).toFixed(2) + '"/>');
+  if (rnd() < 0.22) { const y = 520 + rnd()*1800, hgt = 120 + rnd()*420, bw = 1.5 + rnd()*3; o.push('<rect x="' + (xs[i] - bw/2).toFixed(1) + '" y="' + y.toFixed(0) + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(0) + '" fill="url(#b)" opacity="' + (0.35 + rnd()*0.5).toFixed(2) + '"/>'); }
+ }
+ o.push('</g>', front.join(''), '</svg>');
+ return 'url("data:image/svg+xml,' + encodeURIComponent(o.join('')) + '")';
 }
 function makeRing(cv) {
  const W2 = 640, H2 = 440, TOP = 690, N = W2*H2; cv.width = W2; cv.height = H2;
@@ -506,12 +527,13 @@ class Component extends DCLogic {
     const k = (fit === 'contain' ? Math.min : Math.max)(r.width/el.width, r.height/el.height) || 1; return [(e.clientX - r.left - (r.width - el.width*k)/2)/k, (e.clientY - r.top - (r.height - el.height*k)/2)/k]; };
    const reg = (kind) => (el) => { if (el && (!this.dots[kind] || this.dots[kind].cv !== el)) { this.dots[kind] = makeDots(el, kind); this.dots[kind].draw(0); this.start(); } };
    this.api = {
-    texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); this.start(); } },
+    texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); } },
+    lightRef: (el) => { if (el && (!this.light || this.light.cv !== el)) { this.light = makeLight(el); this.light.draw(0); this.start(); } },
+    glassRef: (el) => { if (el && !el.dataset.glass) { el.dataset.glass = '1'; el.style.backgroundImage = glassSVG(); } },
     heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
-     if (this.tex) { const p = at(this.tex.cv, e), s = this.tex; const v = s.last ? Math.min(1, Math.hypot(p[0]-s.last[0], p[1]-s.last[1])/40) : 0.3; s.last = p; s.drop(p[0], p[1], 0.1 + v*0.28); }
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
@@ -531,7 +553,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.tex && this.tex.live > 0) this.tex.step(); if (this.ring && this.t % (this.tex && this.tex.live > 0 ? 2 : 3) === 1) this.ring.draw(this.t, this.tex); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.light && this.t % 2 === 1) this.light.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
