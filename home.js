@@ -11,16 +11,19 @@ function makeTexture(cv) {
  const early = [0, 40, 110, 190, 270, 350];
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
+ // faint frosted flutes in the bright top: broad, smooth, irregular, so they read as glass rather than stripes
+ const flute = new Float32Array(W); for (let x = 0; x < W; x++) { const w = (x + 3*Math.sin(x/47) + 2*Math.sin(x/19))*1280/W; flute[x] = 0.6*Math.sin(w/28*6.2832) + 0.4*Math.sin(w/71*6.2832 + 1); }
  const img = ctx.createImageData(W, H), px = img.data; let seed = 7;
  for (let y = 0; y < H; y++) {
   let n = 1; while (n < stops.length-1 && y > stops[n][0]) n++;
   const A = stops[n-1], B = stops[n]; let k = Math.min(1, Math.max(0, (y-A[0])/(B[0]-A[0]))); k = k*k*(3-2*k);
   const row = [0,1,2].map((i) => A[1][i] + (B[1][i]-A[1][i])*k), near = blobs.filter((b) => Math.abs(y-b.y) < b.ry*2.4);
+  const fa = 0.024*(1 - Math.min(1, Math.max(0, (y - 240)/420)));
   for (let x = 0; x < W; x++) {
    let r = row[0], g = row[1], b = row[2];
    for (let j = 0; j < near.length; j++) { const o = near[j], u = (x-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const al = o.a*Math.exp(-d*1.4); r += (o.c[0]-r)*al; g += (o.c[1]-g)*al; b += (o.c[2]-b)*al; } }
-   seed = (seed*16807) % 2147483647; const grain = (seed % 5) - 2, i = (y*W + x)*4;
-   px[i] = r + grain; px[i+1] = g + grain; px[i+2] = b + grain; px[i+3] = 255;
+   seed = (seed*16807) % 2147483647; const grain = (seed % 5) - 2, i = (y*W + x)*4, m = 1 + fa*flute[x];
+   px[i] = r*m + grain; px[i+1] = g*m + grain; px[i+2] = b*m + grain; px[i+3] = 255;
   }
  }
  ctx.putImageData(img, 0, 0);
@@ -48,12 +51,35 @@ function makeLight(cv) {
   const y0 = (n < 10 ? 160 : 380) + rnd()*(n < 10 ? 320 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
   shafts.push({ x: centre, img: sprite(w, edge, y0, y1, WHITE), img2: sprite(w, edge, y0, y1, TEAL), a: (n < 10 ? 0.16 : 0.12) + Math.pow(rnd(), 1.5)*0.45, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.4 + rnd()*0.3, bp: rnd()*6.28, cp: rnd()*6.28, drift: 4 + rnd()*14 });
  }
+ // in the bright top the glass casts soft grey-teal shadow bands between the light, so the columns read on white
+ const SHADE = [44,86,94];
+ for (let n = 0; n < 16; n++) {
+  const k = Math.floor(rnd()*(xs.length-1)), centre = xs[k] + (rnd() - 0.5)*16, w = 14 + Math.pow(rnd(), 1.3)*120, y1 = 460 + rnd()*260;
+  shafts.push({ x: centre, img: sprite(w, rnd(), -400, y1, SHADE), a: 0.05 + rnd()*0.09, sp: 0.04 + rnd()*0.06, ph: rnd()*6.28, br: 0.35, bp: rnd()*6.28, drift: 6 + rnd()*14 });
+ }
  // two broad, faint washes that travel slowly across the whole page
  [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, 0, y0, y1, TEAL), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320 }));
+ // stage lighting: strong where nothing else happens, dimmed behind text, cards and the particle hologram
+ const mask = document.createElement('canvas'); mask.width = LW; mask.height = LH; let masked = false;
+ let l_mask = () => {
+  const host = cv.getBoundingClientRect(); if (!host.width) return; const kx = LW/host.width, ky = LH/host.height, mc = mask.getContext('2d'), im = mc.createImageData(LW, LH), a = new Float32Array(LW*LH);
+  const zones = [['#work', 0.68], ['#services > div:last-child', 0.68], ['#areas', 0.6], ['#contact', 0.6], ['.hero-copy > div', 0.3]];
+  for (const [sel, k] of zones) document.querySelectorAll(sel).forEach((el) => { const r = el.getBoundingClientRect(); if (!r.width) return;
+   const x0 = Math.max(0, Math.floor((r.left - host.left - 30)*kx)), x1 = Math.min(LW, Math.ceil((r.right - host.left + 30)*kx)), y0 = Math.max(0, Math.floor((r.top - host.top - 40)*ky)), y1 = Math.min(LH, Math.ceil((r.bottom - host.top + 40)*ky));
+   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y*LW + x; a[i] = Math.max(a[i], k); } });
+  // feather the zones so the light fades rather than stops
+  const b = new Float32Array(LW*LH); for (let pass = 0; pass < 3; pass++) { for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) { let t = 0, c = 0; for (let d = -4; d <= 4; d++) { const xx = x + d; if (xx >= 0 && xx < LW) { t += a[y*LW + xx]; c++; } } b[y*LW + x] = t/c; }
+   for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) { let t = 0, c = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy >= 0 && yy < LH) { t += b[yy*LW + x]; c++; } } a[y*LW + x] = t/c; } }
+  for (let i = 0; i < a.length; i++) im.data[i*4 + 3] = a[i]*255;
+  mc.putImageData(im, 0, 0); masked = true;
+ };
+ const remask = () => { clearTimeout(remask.t); remask.t = setTimeout(() => l_mask && l_mask(), 250); };
+ window.addEventListener('resize', remask); [300, 1500, 4000].forEach((ms) => setTimeout(() => l_mask && l_mask(), ms));
  // the cursor's wake: a small grid of sideways pushes that spreads out and settles back
  const G = 6, GW = Math.ceil(LW/G) + 2, GH = Math.ceil(LH/G) + 2, fx = new Float32Array(GW*GH), fy = new Float32Array(GW*GH), tmp = new Float32Array(GW*GH);
- let live = 0, last = null, out = null;
+ let live = 0, last = null, out = null; const ripples = [];
  const l = { cv };
+ l.ripple = (p) => { if (p) { ripples.push({ x: p[0], y: p[1], t0: performance.now() }); if (ripples.length > 4) ripples.shift(); } };
  l.stroke = (p) => {
   if (!p) { last = null; return; }
   if (last) { const vx = p[0] - last[0], vy = p[1] - last[1], sp = Math.hypot(vx, vy*8); if (sp > 0.05) {
@@ -74,17 +100,24 @@ function makeLight(cv) {
    sctx.globalAlpha = Math.min(1, al*mix); sctx.drawImage(f.img, x - f.img.width/2, 0); sctx.globalAlpha = Math.min(1, al*(1 - mix)*1.15); sctx.drawImage(f.img2, x - f.img2.width/2, 0);
   }
   sctx.globalAlpha = 1;
-  if (live <= 0) { ctx.clearRect(0, 0, LW, LH); ctx.drawImage(src, 0, 0); return; }
-  live--; settle();
+  if (masked) { sctx.globalCompositeOperation = 'destination-out'; sctx.drawImage(mask, 0, 0); sctx.globalCompositeOperation = 'source-over'; }
+  const now = performance.now(); for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 1700) ripples.splice(i, 1);
+  if (live <= 0 && !ripples.length) { ctx.clearRect(0, 0, LW, LH); ctx.drawImage(src, 0, 0); return; }
+  if (live > 0) { live--; settle(); }
+  // ripples: a ring expands from each click and bends the light it passes through (measured in page pixels so it stays round)
+  const rings = ripples.map((r) => { const k = (now - r.t0)/1700, e = 1 - Math.pow(1 - k, 2.2); return { x: r.x, y: r.y, rad: 30 + e*360, amp: 17*Math.pow(1 - k, 1.6), hi: 0.22*Math.pow(1 - k, 2) }; });
   // bend the light: each pixel near the wake samples from where the push came from
   const inp = sctx.getImageData(0, 0, LW, LH), a = inp.data; if (!out) out = ctx.createImageData(LW, LH); const o = out.data; o.set(a);
   let x0 = GW, x1 = 0, y0 = GH, y1 = 0; for (let j = 1; j < GH-1; j++) for (let i = 1; i < GW-1; i++) { const n = j*GW + i; if (Math.abs(fx[n]) + Math.abs(fy[n]) > 0.05) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; } }
+  for (const r of rings) { const ext = r.rad + 60; x0 = Math.min(x0, Math.max(1, Math.floor((r.x - ext/4)/G))); x1 = Math.max(x1, Math.min(GW-2, Math.ceil((r.x + ext/4)/G))); y0 = Math.min(y0, Math.max(1, Math.floor((r.y - ext/8)/G))); y1 = Math.max(y1, Math.min(GH-2, Math.ceil((r.y + ext/8)/G))); }
   if (x1 >= x0) for (let y = Math.max(0, (y0 - 1)*G); y < Math.min(LH, (y1 + 1)*G); y++) { const gy = y/G, j = gy|0, ty = gy - j;
    for (let x = Math.max(0, (x0 - 1)*G); x < Math.min(LW, (x1 + 1)*G); x++) { const gx = x/G, i = gx|0, tx = gx - i, n = j*GW + i;
-    const dx = (fx[n]*(1-tx) + fx[n+1]*tx)*(1-ty) + (fx[n+GW]*(1-tx) + fx[n+GW+1]*tx)*ty, dy = (fy[n]*(1-tx) + fy[n+1]*tx)*(1-ty) + (fy[n+GW]*(1-tx) + fy[n+GW+1]*tx)*ty;
-    if (dx > -0.04 && dx < 0.04 && dy > -0.04 && dy < 0.04) continue;
+    let dx = (fx[n]*(1-tx) + fx[n+1]*tx)*(1-ty) + (fx[n+GW]*(1-tx) + fx[n+GW+1]*tx)*ty, dy = (fy[n]*(1-tx) + fy[n+1]*tx)*(1-ty) + (fy[n+GW]*(1-tx) + fy[n+GW+1]*tx)*ty, glow = 0;
+    for (const r of rings) { const px = (x - r.x)*4, py = (y - r.y)*8, dd = Math.hypot(px, py) || 1, u = (dd - r.rad)/34; if (u < -3 || u > 3) continue; const g = Math.exp(-u*u)*Math.sin(u*1.6 + 0.4); dx += g*r.amp*px/dd/4; dy += g*r.amp*py/dd/8; glow += Math.exp(-u*u*1.8)*r.hi; }
+    if (dx > -0.04 && dx < 0.04 && dy > -0.04 && dy < 0.04 && glow < 0.004) continue;
     let u = Math.round(x - dx), v = Math.round(y - dy); u = u < 0 ? 0 : u >= LW ? LW-1 : u; v = v < 0 ? 0 : v >= LH ? LH-1 : v;
-    const q = (v*LW + u)*4, r = (y*LW + x)*4; o[r] = a[q]; o[r+1] = a[q+1]; o[r+2] = a[q+2]; o[r+3] = a[q+3]; } }
+    const q = (v*LW + u)*4, r = (y*LW + x)*4, A0 = a[q+3]/255, A1 = Math.min(1, A0 + glow), w0 = A1 > 0 ? A0/A1 : 0;
+    o[r] = a[q]*w0 + 232*(1-w0); o[r+1] = a[q+1]*w0 + 246*(1-w0); o[r+2] = a[q+2]*w0 + 247*(1-w0); o[r+3] = A1*255; } }
   ctx.putImageData(out, 0, 0);
  };
  return l;
@@ -542,6 +575,7 @@ class Component extends DCLogic {
     lightRef: (el) => { if (el && (!this.light || this.light.cv !== el)) { this.light = makeLight(el); this.light.draw(0); this.start(); } },
     heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
+    tap: (e) => { if (this.light && !this.still) this.light.ripple(at(this.light.cv, e)); },
     move: (e) => {
      if (this.still) return;
      if (this.light) this.light.stroke(at(this.light.cv, e));
