@@ -8,7 +8,7 @@ function makeTexture(cv) {
  cv.width = W; cv.height = H;
  const ctx = cv.getContext('2d');
  // on phones the light top is shorter, so the headline always sits on deep teal
- const early = [0, 30, 70, 120, 180, 250];
+ const early = [0, 40, 110, 190, 270, 350];
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
  const img = ctx.createImageData(W, H), px = img.data; let seed = 7;
@@ -59,7 +59,7 @@ function makeLight(cv) {
 // background, layer 3: crisp glass panel edges as vector art, sharp at any screen density
 function glassSVG() {
  const rnd = PANELS.rnd, xs = PANELS.xs, o = [];
- o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 2480" preserveAspectRatio="none"><defs>',
+ o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (NARROW ? 560 : 1280) + ' 2480" preserveAspectRatio="none"><defs>',
   '<linearGradient id="e" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#16363C" stop-opacity="0.13"/><stop offset="0.08" stop-color="#16363C" stop-opacity="0.1"/><stop offset="0.16" stop-color="#E4F2F3" stop-opacity="0.06"/><stop offset="0.3" stop-color="#E4F2F3" stop-opacity="0.2"/><stop offset="0.7" stop-color="#E4F2F3" stop-opacity="0.15"/><stop offset="1" stop-color="#E4F2F3" stop-opacity="0.1"/></linearGradient>',
   '<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/><stop offset="0.12" stop-color="#FFFFFF" stop-opacity="0.12"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>',
   '<linearGradient id="s" x1="0" x2="1"><stop offset="0" stop-color="#021014" stop-opacity="0.12"/><stop offset="1" stop-color="#021014" stop-opacity="0"/></linearGradient>',
