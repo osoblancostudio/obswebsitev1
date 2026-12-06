@@ -29,58 +29,65 @@ function makeTexture(cv) {
 // the glass: panel edges shared by the light shafts (behind) and the glass layer (in front)
 const PANELS = (() => { let seed = 101; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, xs = []; let x = -20 + rnd()*30;
  while (x < 1300) { xs.push(x); const r = rnd(); x += r < 0.35 ? 10 + rnd()*22 : r < 0.8 ? 34 + rnd()*60 : 100 + rnd()*90; } return { xs, rnd }; })();
-// background, layer 2: soft shafts of light behind the glass that drift and breathe slowly;
-// drawn small and stretched, since light this soft needs no detail, so it costs almost nothing per frame
+// background, layer 2: soft columns of light behind frosted glass that drift and breathe slowly, and bend
+// when the cursor strokes through them; drawn small and stretched, since light this soft needs no detail
 function makeLight(cv) {
  const LW = Math.round(W/4), LH = Math.round(H/8), sx = LW/1280, rnd = PANELS.rnd; cv.width = LW; cv.height = LH;
- const ctx = cv.getContext('2d'), cols = [[216,236,238],[159,208,212],[191,224,227],[140,203,208]], shafts = [];
- const sprite = (w, y0, y1, col, soft) => {
-  const sw = Math.max(3, Math.ceil(w*sx*3)), c = document.createElement('canvas'); c.width = sw; c.height = LH; const g = c.getContext('2d'), im = g.createImageData(sw, LH), d = im.data;
-  for (let y = 0; y < LH; y++) { const Y = y*8, v = Math.min(1, Math.max(0, (Y - y0)/280))*Math.min(1, Math.max(0, (y1 - Y)/420)), vv = v*v*(3-2*v);
-   for (let x = 0; x < sw; x++) { const u = (x - sw/2)/(w*sx*0.5*soft), h = Math.exp(-u*u*2.2), i = (y*sw + x)*4; d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; d[i+3] = 255*h*vv; } }
+ const ctx = cv.getContext('2d'), src = document.createElement('canvas'); src.width = LW; src.height = LH;
+ const sctx = src.getContext('2d', { willReadFrequently: true }), WHITE = [222,240,242], TEAL = [134,200,206], shafts = [];
+ // a soft-edged column: flat-ish core with feathered sides (no hard lines), fading in and out vertically
+ const sprite = (w, edge, y0, y1, col) => {
+  const sw = Math.max(4, Math.ceil(w*sx*2.2)), c = document.createElement('canvas'); c.width = sw; c.height = LH; const g = c.getContext('2d'), im = g.createImageData(sw, LH), d = im.data, p = 2 + edge*4;
+  for (let y = 0; y < LH; y++) { const Y = y*8, v = Math.min(1, Math.max(0, (Y - y0)/320))*Math.min(1, Math.max(0, (y1 - Y)/480)), vv = v*v*(3-2*v);
+   for (let x = 0; x < sw; x++) { const u = Math.abs((x + 0.5 - sw/2)/(w*sx*0.5)), h = Math.exp(-Math.pow(u, p)*1.2), i = (y*sw + x)*4; d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; d[i+3] = 255*h*vv; } }
   g.putImageData(im, 0, 0); return c;
  };
  const xs = PANELS.xs;
- for (let n = 0; n < 30; n++) {
-  const k = Math.floor(rnd()*(xs.length-1)), centre = rnd() < 0.5 ? (xs[k] + xs[k+1])/2 : xs[k], w = 10 + Math.pow(rnd(), 1.6)*90;
-  const y0 = (n < 9 ? 180 : 380) + rnd()*(n < 9 ? 300 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
-  shafts.push({ x: centre, img: sprite(w, y0, y1, cols[0], 1), img2: sprite(w, y0, y1, cols[3], 1), a: (n < 9 ? 0.18 : 0.13) + Math.pow(rnd(), 1.5)*0.45, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.4 + rnd()*0.3, bp: rnd()*6.28, cp: rnd()*6.28, drift: 4 + rnd()*14 });
+ for (let n = 0; n < 32; n++) {
+  const k = Math.floor(rnd()*(xs.length-1)), centre = (xs[k] + xs[k+1])/2 + (rnd() - 0.5)*20, w = 8 + Math.pow(rnd(), 1.5)*110, edge = rnd();
+  const y0 = (n < 10 ? 160 : 380) + rnd()*(n < 10 ? 320 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
+  shafts.push({ x: centre, img: sprite(w, edge, y0, y1, WHITE), img2: sprite(w, edge, y0, y1, TEAL), a: (n < 10 ? 0.16 : 0.12) + Math.pow(rnd(), 1.5)*0.45, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.4 + rnd()*0.3, bp: rnd()*6.28, cp: rnd()*6.28, drift: 4 + rnd()*14 });
  }
  // two broad, faint washes that travel slowly across the whole page
- [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, y0, y1, cols[2], 1.4), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320, wash: true }));
+ [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, 0, y0, y1, TEAL), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320 }));
+ // the cursor's wake: a small grid of sideways pushes that spreads out and settles back
+ const G = 6, GW = Math.ceil(LW/G) + 2, GH = Math.ceil(LH/G) + 2, fx = new Float32Array(GW*GH), fy = new Float32Array(GW*GH), tmp = new Float32Array(GW*GH);
+ let live = 0, last = null, out = null;
  const l = { cv };
+ l.stroke = (p) => {
+  if (!p) { last = null; return; }
+  if (last) { const vx = p[0] - last[0], vy = p[1] - last[1], sp = Math.hypot(vx, vy*8); if (sp > 0.05) {
+   const cx = p[0]/G, cy = p[1]/G, R = 4.5, k = Math.min(1.2, sp*0.35);
+   for (let j = Math.max(1, Math.floor(cy - R*2)); j < Math.min(GH-1, Math.ceil(cy + R*2)); j++) for (let i = Math.max(1, Math.floor(cx - R)); i < Math.min(GW-1, Math.ceil(cx + R)); i++) {
+    const dx = (i - cx)/R, dy = (j - cy)/(R*2), w = Math.exp(-(dx*dx + dy*dy)*2.2); if (w < 0.02) continue; const n = j*GW + i;
+    fx[n] = Math.max(-14, Math.min(14, fx[n] + vx*k*w)); fy[n] = Math.max(-6, Math.min(6, fy[n] + vy*k*w*0.4)); }
+   live = 90; } }
+  last = p;
+ };
+ const settle = () => { for (const f of [fx, fy]) { for (let j = 1; j < GH-1; j++) for (let i = 1; i < GW-1; i++) { const n = j*GW + i; tmp[n] = (f[n]*4 + f[n-1] + f[n+1] + f[n-GW] + f[n+GW])/8; } for (let n = 0; n < f.length; n++) f[n] = tmp[n]*0.94; } };
  l.draw = (t) => {
-  const s = t/60; ctx.clearRect(0, 0, LW, LH);
+  const s = t/60; sctx.clearRect(0, 0, LW, LH);
   for (const f of shafts) {
    const x = (f.x + Math.sin(s*f.sp + f.ph)*f.drift)*sx, b = 0.5 + 0.5*Math.sin(s*f.sp*5.3 + f.bp), al = Math.max(0, f.a*(1 - f.br + f.br*b*b*1.35));
-   if (!f.img2) { ctx.globalAlpha = al; ctx.drawImage(f.img, x - f.img.width/2, 0); continue; }
-   const mix = 0.5 + 0.5*Math.sin(s*0.11 + f.cp); // each shaft slowly shifts between white and teal light
-   ctx.globalAlpha = Math.min(1, al*mix); ctx.drawImage(f.img, x - f.img.width/2, 0); ctx.globalAlpha = Math.min(1, al*(1 - mix)*1.15); ctx.drawImage(f.img2, x - f.img2.width/2, 0);
+   if (!f.img2) { sctx.globalAlpha = al; sctx.drawImage(f.img, x - f.img.width/2, 0); continue; }
+   const mix = 0.5 + 0.5*Math.sin(s*0.11 + f.cp); // each column slowly shifts between white and teal light
+   sctx.globalAlpha = Math.min(1, al*mix); sctx.drawImage(f.img, x - f.img.width/2, 0); sctx.globalAlpha = Math.min(1, al*(1 - mix)*1.15); sctx.drawImage(f.img2, x - f.img2.width/2, 0);
   }
-  ctx.globalAlpha = 1;
+  sctx.globalAlpha = 1;
+  if (live <= 0) { ctx.clearRect(0, 0, LW, LH); ctx.drawImage(src, 0, 0); return; }
+  live--; settle();
+  // bend the light: each pixel near the wake samples from where the push came from
+  const inp = sctx.getImageData(0, 0, LW, LH), a = inp.data; if (!out) out = ctx.createImageData(LW, LH); const o = out.data; o.set(a);
+  let x0 = GW, x1 = 0, y0 = GH, y1 = 0; for (let j = 1; j < GH-1; j++) for (let i = 1; i < GW-1; i++) { const n = j*GW + i; if (Math.abs(fx[n]) + Math.abs(fy[n]) > 0.05) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; } }
+  if (x1 >= x0) for (let y = Math.max(0, (y0 - 1)*G); y < Math.min(LH, (y1 + 1)*G); y++) { const gy = y/G, j = gy|0, ty = gy - j;
+   for (let x = Math.max(0, (x0 - 1)*G); x < Math.min(LW, (x1 + 1)*G); x++) { const gx = x/G, i = gx|0, tx = gx - i, n = j*GW + i;
+    const dx = (fx[n]*(1-tx) + fx[n+1]*tx)*(1-ty) + (fx[n+GW]*(1-tx) + fx[n+GW+1]*tx)*ty, dy = (fy[n]*(1-tx) + fy[n+1]*tx)*(1-ty) + (fy[n+GW]*(1-tx) + fy[n+GW+1]*tx)*ty;
+    if (dx > -0.04 && dx < 0.04 && dy > -0.04 && dy < 0.04) continue;
+    let u = Math.round(x - dx), v = Math.round(y - dy); u = u < 0 ? 0 : u >= LW ? LW-1 : u; v = v < 0 ? 0 : v >= LH ? LH-1 : v;
+    const q = (v*LW + u)*4, r = (y*LW + x)*4; o[r] = a[q]; o[r+1] = a[q+1]; o[r+2] = a[q+2]; o[r+3] = a[q+3]; } }
+  ctx.putImageData(out, 0, 0);
  };
  return l;
-}
-// background, layer 3: crisp glass panel edges as vector art, sharp at any screen density
-function glassSVG() {
- const rnd = PANELS.rnd, xs = PANELS.xs, o = [];
- o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (NARROW ? 560 : 1280) + ' 2480" preserveAspectRatio="none"><defs>',
-  '<linearGradient id="e" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#16363C" stop-opacity="0.13"/><stop offset="0.08" stop-color="#16363C" stop-opacity="0.1"/><stop offset="0.16" stop-color="#E4F2F3" stop-opacity="0.06"/><stop offset="0.3" stop-color="#E4F2F3" stop-opacity="0.2"/><stop offset="0.7" stop-color="#E4F2F3" stop-opacity="0.15"/><stop offset="1" stop-color="#E4F2F3" stop-opacity="0.1"/></linearGradient>',
-  '<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/><stop offset="0.12" stop-color="#FFFFFF" stop-opacity="0.12"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>',
-  '<linearGradient id="l" x1="0" x2="1"><stop offset="0" stop-color="#EAF6F7" stop-opacity="0"/><stop offset="1" stop-color="#EAF6F7" stop-opacity="0.07"/></linearGradient>',
-  '<linearGradient id="s" x1="0" x2="1"><stop offset="0" stop-color="#021014" stop-opacity="0.12"/><stop offset="1" stop-color="#021014" stop-opacity="0"/></linearGradient>',
-  '<linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.045"/><stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.75" stop-color="#021014" stop-opacity="0.025"/><stop offset="1" stop-color="#021014" stop-opacity="0.07"/></linearGradient>',
-  '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F6F7" stop-opacity="0"/><stop offset="0.5" stop-color="#E8F6F7" stop-opacity="0.55"/><stop offset="1" stop-color="#E8F6F7" stop-opacity="0"/></linearGradient>',
-  '<linearGradient id="mg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="2480"><stop offset="0" stop-color="#fff" stop-opacity="0.18"/><stop offset="0.1" stop-color="#fff" stop-opacity="0.25"/><stop offset="0.24" stop-color="#fff" stop-opacity="1"/></linearGradient><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="2480"><rect width="1280" height="2480" fill="url(#mg)"/></mask></defs><g mask="url(#m)">');
- const front = [];
- for (let i = 0; i < xs.length - 1; i++) {
-  const x = xs[i].toFixed(1), w = xs[i+1] - xs[i];
-  if (w > 26 && rnd() < 0.6) o.push('<rect x="' + x + '" y="0" width="' + w.toFixed(1) + '" height="2480" fill="url(#g)"/>');
-  o.push('<rect x="' + x + '" y="0" width="' + Math.min(9, w*0.4).toFixed(1) + '" height="2480" fill="url(#s)" opacity="' + (0.4 + rnd()*0.6).toFixed(2) + '"/>');
-  o.push('<rect x="' + (xs[i] - Math.min(14, w*0.5)).toFixed(1) + '" y="0" width="' + Math.min(14, w*0.5).toFixed(1) + '" height="2480" fill="url(#l)" opacity="' + (0.4 + rnd()*0.6).toFixed(2) + '"/>');
- }
- o.push('</g>', front.join(''), '</svg>');
- return 'url("data:image/svg+xml,' + encodeURIComponent(o.join('')) + '")';
 }
 function makeRing(cv) {
  const W2 = 640, H2 = 440, TOP = 690, N = W2*H2; cv.width = W2; cv.height = H2;
@@ -202,7 +209,7 @@ function makeMesh(cv) {
   const t = t0*0.75, now = (typeof performance !== 'undefined' ? performance.now() : Date.now())/1000; if (!born) born = now; const age = still ? 99 : now - born;
   if (cv.clientWidth && (Math.abs(cv.clientWidth - cw) > 1 || Math.abs(cv.clientHeight - ch) > 1)) fit();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const S = Math.min(cw*0.35, DESIGN_H*1.3), cx = cw/2, cy = ch/2 + Math.min(16, ch*0.03), m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const slot = ch > 400 ? ch - 200 : ch, S = Math.min(cw*0.35, Math.min(DESIGN_H, slot)*1.3), cx = cw/2, cy = ch/2 + Math.min(16, ch*0.03), m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
   const yaw = 0.24*Math.sin(t*0.0011), pitch = 0.2 + 0.05*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   for (let i = 0; i < N; i++) {
    const v = place(pts[i], t, P[i]), it = intro[i], k = Math.max(0, Math.min(1, (age - it.delay)/DUR)), e = ease(k); E[i] = e;
@@ -533,11 +540,11 @@ class Component extends DCLogic {
    this.api = {
     texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); } },
     lightRef: (el) => { if (el && (!this.light || this.light.cv !== el)) { this.light = makeLight(el); this.light.draw(0); this.start(); } },
-    glassRef: (el) => { if (el && !el.dataset.glass) { el.dataset.glass = '1'; el.style.backgroundImage = glassSVG(); } },
     heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
+     if (this.light) this.light.stroke(at(this.light.cv, e));
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
