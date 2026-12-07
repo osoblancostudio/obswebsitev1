@@ -12,7 +12,7 @@ img{max-width:100%}
 .home #top>canvas:first-of-type{object-fit:fill!important}
 .home section.hero{height:100vh!important;height:100svh!important;min-height:560px;max-height:880px}
 /* the hologram's slot and the headline scale with the screen height, so the headline always sits inside the window */
-.home section.hero>canvas{--slot:clamp(170px,calc(100svh - 400px),365px);height:calc(var(--slot) + 200px)!important}
+.home section.hero>canvas{--slot:clamp(170px,calc(100svh - 400px),365px);height:calc(var(--slot) + 320px)!important;margin:-160px 0!important}
 .home .hero-copy .headline{font-size:clamp(46px,10svh,72px)!important}
 .home #services{width:100%!important;max-width:1280px;height:auto!important;min-height:687px;margin:0 auto}
 .home #work{flex:1 1 0!important;width:auto!important;min-width:0;max-width:740px}
@@ -40,7 +40,7 @@ img{max-width:100%}
  nav.top>span{display:none}
 
  .home section.hero{min-height:0;height:auto!important;max-height:none}
- .home section.hero>canvas{height:220px!important;margin:0!important;object-fit:cover!important}
+ .home section.hero>canvas{height:260px!important;margin:0!important;object-fit:cover!important}
  .home section.hero>div{padding:40px 20px 48px!important;transform:none!important}
  .home .headline{font-size:34px!important}
  .home .hero-copy{grid-template-columns:minmax(0,1fr)!important;row-gap:26px;align-items:start!important;text-align:left!important}
@@ -66,3 +66,6 @@ img{max-width:100%}
 }
 
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* dark background variant: light logo */
+.bg-dark #top nav.top img{filter:brightness(0) invert(0.93)}

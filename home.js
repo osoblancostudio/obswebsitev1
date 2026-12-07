@@ -1,5 +1,7 @@
 
 const T = {"stops": [[0, "#F7F9F9"], [90, "#F2F5F5"], [300, "#BAC6C8"], [470, "#547277"], [640, "#1C444C"], [800, "#0E2C34"], [1500, "#0A222A"], [2100, "#143A42"], [2480, "#07181D"]], "blobs": [[260, 640, 260, 230, "#0A3A40", 0.7], [1120, 420, 300, 260, "#5C9AA4", 0.45], [640, 1130, 420, 300, "#2E5E68", 0.55], [300, 1780, 420, 330, "#4F848C", 0.55], [1000, 2250, 450, 240, "#6E98A0", 0.5]], "form": "#8CCBD0", "heroDot": "#17343B", "dot": "#CFE6E9"};
+const BG_DARK = (() => { try { return (new URLSearchParams(location.search).get('bg') || 'dark') !== 'light'; } catch (e) { return true; } })();
+if (BG_DARK) { T.stops = [[0, "#0B1C21"], [90, "#0C2026"], [300, "#0D262D"], [470, "#0E2A31"], [640, "#0E2C34"], [800, "#0D2A31"], [1500, "#0A222A"], [2100, "#10323A"], [2480, "#07181D"]]; T.blobs = T.blobs.map((b) => b[1] < 700 ? [b[0], b[1], b[2], b[3], b[4], b[5]*0.4] : b); try { document.documentElement.classList.add('bg-dark'); } catch (e) {} }
 const NARROW = window.innerWidth < 760;
 let W = NARROW ? 640 : 1280; const H = 2480, C = 8;
 const rgb = (h) => [1,3,5].map((i) => parseInt(h.slice(i, i+2), 16));
@@ -11,116 +13,124 @@ function makeTexture(cv) {
  const early = [0, 40, 110, 190, 270, 350];
  const stops = T.stops.map((s, i) => [NARROW && i < early.length ? early[i] : s[0], rgb(s[1])]);
  const blobs = T.blobs.filter((b) => !NARROW || b[1] > 700).map((b) => ({ x: b[0]*W/1280, y: b[1], rx: b[2]*W/1280, ry: b[3], c: rgb(b[4]), a: b[5] }));
- // faint frosted flutes in the bright top: broad, smooth, irregular, so they read as glass rather than stripes
- const flute = new Float32Array(W); for (let x = 0; x < W; x++) { const w = (x + 3*Math.sin(x/47) + 2*Math.sin(x/19))*1280/W; flute[x] = 0.6*Math.sin(w/28*6.2832) + 0.4*Math.sin(w/71*6.2832 + 1); }
  const img = ctx.createImageData(W, H), px = img.data; let seed = 7;
  for (let y = 0; y < H; y++) {
   let n = 1; while (n < stops.length-1 && y > stops[n][0]) n++;
   const A = stops[n-1], B = stops[n]; let k = Math.min(1, Math.max(0, (y-A[0])/(B[0]-A[0]))); k = k*k*(3-2*k);
   const row = [0,1,2].map((i) => A[1][i] + (B[1][i]-A[1][i])*k), near = blobs.filter((b) => Math.abs(y-b.y) < b.ry*2.4);
-  const fa = 0.024*(1 - Math.min(1, Math.max(0, (y - 240)/420)));
   for (let x = 0; x < W; x++) {
    let r = row[0], g = row[1], b = row[2];
    for (let j = 0; j < near.length; j++) { const o = near[j], u = (x-o.x)/o.rx, v = (y-o.y)/o.ry, d = u*u + v*v; if (d < 5) { const al = o.a*Math.exp(-d*1.4); r += (o.c[0]-r)*al; g += (o.c[1]-g)*al; b += (o.c[2]-b)*al; } }
-   seed = (seed*16807) % 2147483647; const grain = (seed % 5) - 2, i = (y*W + x)*4, m = 1 + fa*flute[x];
+   seed = (seed*16807) % 2147483647; const grain = (seed % 5) - 2, i = (y*W + x)*4, m = 1;
    px[i] = r*m + grain; px[i+1] = g*m + grain; px[i+2] = b*m + grain; px[i+3] = 255;
   }
  }
  ctx.putImageData(img, 0, 0);
  return { cv };
 }
-// the glass: panel edges shared by the light shafts (behind) and the glass layer (in front)
-const PANELS = (() => { let seed = 101; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, xs = []; let x = -20 + rnd()*30;
- while (x < 1300) { xs.push(x); const r = rnd(); x += r < 0.35 ? 10 + rnd()*22 : r < 0.8 ? 34 + rnd()*60 : 100 + rnd()*90; } return { xs, rnd }; })();
-// background, layer 2: soft columns of light behind frosted glass that drift and breathe slowly, and bend
-// when the cursor strokes through them; drawn small and stretched, since light this soft needs no detail
-function makeLight(cv) {
- const LW = Math.round(W/4), LH = Math.round(H/8), sx = LW/1280, rnd = PANELS.rnd; cv.width = LW; cv.height = LH;
- const ctx = cv.getContext('2d'), src = document.createElement('canvas'); src.width = LW; src.height = LH;
- const sctx = src.getContext('2d', { willReadFrequently: true }), WHITE = [222,240,242], TEAL = [134,200,206], shafts = [];
- // a soft-edged column: flat-ish core with feathered sides (no hard lines), fading in and out vertically
- const sprite = (w, edge, y0, y1, col) => {
-  const sw = Math.max(4, Math.ceil(w*sx*2.2)), c = document.createElement('canvas'); c.width = sw; c.height = LH; const g = c.getContext('2d'), im = g.createImageData(sw, LH), d = im.data, p = 2 + edge*4;
-  for (let y = 0; y < LH; y++) { const Y = y*8, v = Math.min(1, Math.max(0, (Y - y0)/320))*Math.min(1, Math.max(0, (y1 - Y)/480)), vv = v*v*(3-2*v);
-   for (let x = 0; x < sw; x++) { const u = Math.abs((x + 0.5 - sw/2)/(w*sx*0.5)), h = Math.exp(-Math.pow(u, p)*1.2), i = (y*sw + x)*4; d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; d[i+3] = 255*h*vv; } }
-  g.putImageData(im, 0, 0); return c;
+// background: transparent reeded glass with aurora light behind it, drawn on the graphics card at screen resolution.
+// The gradient, colour pools and light are computed in page coordinates, so it lines up with the page as you scroll.
+const GL_FRAG = `precision highp float;
+uniform vec2 uRes; uniform float uScale, uScroll, uTime; uniform vec2 uPage;
+uniform float uSY[9]; uniform vec3 uSC[9]; uniform vec4 uB[5]; uniform vec4 uBC[5]; uniform vec4 uR[8];
+uniform sampler2D uFl; uniform float uFlW; uniform sampler2D uMk; uniform float uDark, uCoreX;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
+vec3 base(vec2 p) {
+ vec3 c = uSC[0];
+ for (int i = 1; i < 9; i++) { float k = clamp((p.y - uSY[i-1])/max(1.0, uSY[i] - uSY[i-1]), 0.0, 1.0); k = k*k*(3.0 - 2.0*k); c = mix(c, uSC[i], k); }
+ for (int i = 0; i < 5; i++) { vec2 d = (p - uB[i].xy)/uB[i].zw; c = mix(c, uBC[i].rgb, uBC[i].a*exp(-dot(d, d)*1.4)); }
+ return c;
+}
+float h11(float x) { return fract(sin(x*127.1)*43758.5453); }
+float streak(float x) { float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(h11(i), h11(i + 1.0), f); }
+// the luminous core: teal at its edges, amber to reddish at its heart, softly motion-blurred, breathing slowly
+vec3 core(vec2 p, float t) {
+ float W = uPage.x, cx = uCoreX*W + 26.0*sin(t*0.07) + 10.0*sin(t*0.19), dx = p.x - cx;
+ float y0 = uDark > 0.5 ? -220.0 : 330.0, env = smoothstep(y0, y0 + 420.0, p.y)*(1.0 - smoothstep(880.0, 1500.0, p.y));
+ float s = 0.8 + 0.2*streak(p.x/6.0 + 1.0) + 0.12*streak(p.x/21.0 + 3.0), br = 0.86 + 0.14*sin(t*0.33);
+ float wide = exp(-dx*dx/(2.0*270.0*270.0)), mid = exp(-dx*dx/(2.0*120.0*120.0)), hot = exp(-dx*dx/(2.0*44.0*44.0));
+ float warm = clamp((p.y - y0)/900.0, 0.0, 1.0); warm = warm*warm*(3.0 - 2.0*warm);
+ vec3 teal = vec3(0.22, 0.66, 0.70), amber = vec3(1.0, 0.42, 0.12), red = vec3(0.92, 0.22, 0.08);
+ vec3 c = teal*wide*0.4 + mix(teal, amber, 0.25 + 0.6*warm)*mid*0.5 + mix(amber, red, 0.4*warm)*hot*(0.2 + 0.5*warm);
+ return c*env*s*br*(0.5 + 0.5*warm);
+}
+vec3 glows(vec2 p, float t) {
+ float W = uPage.x; vec2 a = p - vec2(W*0.82 + 30.0*sin(t*0.05), 1250.0), b = p - vec2(W*0.15, 2050.0 + 40.0*sin(t*0.04));
+ return vec3(0.22, 0.6, 0.64)*exp(-dot(a, a)/(2.0*300.0*300.0))*0.22 + vec3(0.9, 0.48, 0.2)*exp(-dot(b, b)/(2.0*260.0*260.0))*0.12;
+}
+vec3 scene(vec2 p, float t, float dim) {
+ vec3 c = base(p), L = (core(p, t) + glows(p, t))*(1.0 - dim);
+ float lum = dot(c, vec3(0.299, 0.587, 0.114));
+ return c + L*(1.0 - 0.8*lum);
+}
+void main() {
+ vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y)/uScale, p = vec2(fc.x, fc.y + uScroll);
+ // cursor ripples bend what is seen through the glass
+ for (int i = 0; i < 8; i++) { vec4 r = uR[i]; if (r.w <= 0.0) continue; float e = 1.0 - pow(1.0 - r.z, 2.0), rad = 16.0 + e*210.0; vec2 q = p - r.xy; float d = length(q) + 0.001, u = (d - rad)/30.0;
+  if (abs(u) < 3.0) p += q/d*exp(-u*u)*sin(u*1.6 + 0.4)*10.0*pow(1.0 - r.z, 1.5); }
+ // wide glass slabs: each shifts and slightly rescales the light behind it, with a faint edge where light catches
+ vec4 fl = texture2D(uFl, vec2((fc.x + 0.5)/uFlW, 0.5)); float t = fl.r, w = fl.g*240.0 + 2.0, tt = t - 0.5;
+ float xc = p.x - tt*w, k = 0.9 + 0.2*h11(fl.b*91.0);
+ vec2 q = vec2(xc + (p.x - xc)*k + (fl.b - 0.5)*44.0, p.y);
+ float dim = texture2D(uMk, clamp(q/uPage, 0.0, 1.0)).a;
+ vec3 L = core(q, uTime);
+ vec3 c = scene(q, uTime, dim);
+ float e = abs(tt)*2.0, edge = smoothstep(1.0 - 2.0/w, 1.0, e);
+ c *= 1.0 - 0.05*pow(e, 5.0);
+ c += dot(L, vec3(0.33))*0.14*edge*(1.0 - dim);
+ c += (h21(gl_FragCoord.xy + fract(uTime)) - 0.5)/160.0;
+ gl_FragColor = vec4(c, 1.0);
+}`;
+function makeGL(cv, host) {
+ const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); if (!gl) return null;
+ const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(o)); return null; } return o; };
+ const vs = sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'), fs = sh(gl.FRAGMENT_SHADER, GL_FRAG); if (!vs || !fs) return null;
+ const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null; gl.useProgram(pr);
+ const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+ const al = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
+ const U = (n) => gl.getUniformLocation(pr, n);
+ const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+ const flTex = tex(0), mkTex = tex(1); gl.uniform1i(U('uFl'), 0); gl.uniform1i(U('uMk'), 1); gl.uniform1f(U('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(U('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62);
+ // page colours, as in the static fallback
+ const early = [0, 40, 110, 190, 270, 350], narrow = () => window.innerWidth < 760;
+ const setColours = () => { const n = narrow(), sy = [], sc = []; T.stops.forEach((s, i) => { sy.push(n && i < early.length ? early[i] : s[0]); rgb(s[1]).forEach((v) => sc.push(v/255)); });
+  gl.uniform1fv(U('uSY'), sy); gl.uniform3fv(U('uSC'), sc); const pw = host.clientWidth || window.innerWidth, b = [], bc = [];
+  T.blobs.forEach((x) => { const off = n && x[1] <= 700; b.push(x[0]*pw/1280, x[1], x[2]*pw/1280, x[3]); rgb(x[4]).forEach((v) => bc.push(v/255)); bc.push(off ? 0 : x[5]); }); gl.uniform4fv(U('uB'), b); gl.uniform4fv(U('uBC'), bc); };
+ // flutes of mixed widths: mostly narrow, some medium, a few wide
+ const setFlutes = (wcss) => { let seed = 307; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, n = Math.min(4096, Math.ceil(wcss) + 2), d = new Uint8Array(n*4); let x = 0;
+  const ws = wcss < 760 ? 0.55 : 1; while (x < n) { const r = rnd(), w = (r < 0.35 ? 36 + rnd()*40 : r < 0.8 ? 80 + rnd()*70 : 150 + rnd()*90)*ws, ph = rnd(); for (let i = 0; i < Math.ceil(w) && x < n; i++, x++) { d[x*4] = Math.min(255, (i + 0.5)/w*255); d[x*4+1] = Math.min(255, (w - 2)/240*255); d[x*4+2] = ph*255; d[x*4+3] = 255; } }
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, flTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.uniform1f(U('uFlW'), n); };
+ // stage lighting: light dims behind text, cards and the particle hologram (a soft mask in page coordinates)
+ const setMask = () => {
+  const r0 = host.getBoundingClientRect(); if (!r0.width) return; const MW = 256, MH = 512, kx = MW/r0.width, ky = MH/r0.height, a = new Float32Array(MW*MH);
+  [['#work', 0.82], ['#services > div:last-child', 0.75], ['#areas', 0.6], ['#contact', 0.6], ['.hero-copy > div', 0.3]].forEach(([sel, k]) => document.querySelectorAll(sel).forEach((el) => { const r = el.getBoundingClientRect(); if (!r.width) return;
+   const x0 = Math.max(0, Math.floor((r.left - r0.left - 30)*kx)), x1 = Math.min(MW, Math.ceil((r.right - r0.left + 30)*kx)), y0 = Math.max(0, Math.floor((r.top - r0.top - 40)*ky)), y1 = Math.min(MH, Math.ceil((r.bottom - r0.top + 40)*ky));
+   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a[y*MW + x] = Math.max(a[y*MW + x], k); }));
+  const b = new Float32Array(MW*MH); for (let pass = 0; pass < 3; pass++) { for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { let t = 0, c = 0; for (let d = -4; d <= 4; d++) { const xx = x + d; if (xx >= 0 && xx < MW) { t += a[y*MW + xx]; c++; } } b[y*MW + x] = t/c; }
+   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { let t = 0, c = 0; for (let d = -4; d <= 4; d++) { const yy = y + d; if (yy >= 0 && yy < MH) { t += b[yy*MW + x]; c++; } } a[y*MW + x] = t/c; } }
+  const px = new Uint8Array(MW*MH*4); for (let i = 0; i < a.length; i++) px[i*4+3] = a[i]*255;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, mkTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MW, MH, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
  };
- const xs = PANELS.xs;
- for (let n = 0; n < 32; n++) {
-  const k = Math.floor(rnd()*(xs.length-1)), centre = (xs[k] + xs[k+1])/2 + (rnd() - 0.5)*20, w = 8 + Math.pow(rnd(), 1.5)*110, edge = rnd();
-  const y0 = (n < 10 ? 160 : 380) + rnd()*(n < 10 ? 320 : 900), y1 = Math.min(H + 200, y0 + 700 + rnd()*1500);
-  shafts.push({ x: centre, img: sprite(w, edge, y0, y1, WHITE), img2: sprite(w, edge, y0, y1, TEAL), a: (n < 10 ? 0.16 : 0.12) + Math.pow(rnd(), 1.5)*0.45, sp: 0.05 + rnd()*0.08, ph: rnd()*6.28, br: 0.4 + rnd()*0.3, bp: rnd()*6.28, cp: rnd()*6.28, drift: 4 + rnd()*14 });
- }
- // in the bright top the glass casts soft grey-teal shadow bands between the light, so the columns read on white
- const SHADE = [44,86,94];
- for (let n = 0; n < 16; n++) {
-  const k = Math.floor(rnd()*(xs.length-1)), centre = xs[k] + (rnd() - 0.5)*16, w = 14 + Math.pow(rnd(), 1.3)*120, y1 = 460 + rnd()*260;
-  shafts.push({ x: centre, img: sprite(w, rnd(), -400, y1, SHADE), a: 0.05 + rnd()*0.09, sp: 0.04 + rnd()*0.06, ph: rnd()*6.28, br: 0.35, bp: rnd()*6.28, drift: 6 + rnd()*14 });
- }
- // two broad, faint washes that travel slowly across the whole page
- [[260, 500, H, 0.07], [340, 900, H, 0.06]].forEach(([w, y0, y1, a], i) => shafts.push({ x: 300 + i*600, img: sprite(w, 0, y0, y1, TEAL), a, sp: 0.018 + i*0.007, ph: i*2.4, br: 0.1, bp: i, drift: 320 }));
- // stage lighting: strong where nothing else happens, dimmed behind text, cards and the particle hologram
- const mask = document.createElement('canvas'); mask.width = LW; mask.height = LH; let masked = false;
- let l_mask = () => {
-  const host = cv.getBoundingClientRect(); if (!host.width) return; const kx = LW/host.width, ky = LH/host.height, mc = mask.getContext('2d'), im = mc.createImageData(LW, LH), a = new Float32Array(LW*LH);
-  const zones = [['#work', 0.68], ['#services > div:last-child', 0.68], ['#areas', 0.6], ['#contact', 0.6], ['.hero-copy > div', 0.3]];
-  for (const [sel, k] of zones) document.querySelectorAll(sel).forEach((el) => { const r = el.getBoundingClientRect(); if (!r.width) return;
-   const x0 = Math.max(0, Math.floor((r.left - host.left - 30)*kx)), x1 = Math.min(LW, Math.ceil((r.right - host.left + 30)*kx)), y0 = Math.max(0, Math.floor((r.top - host.top - 40)*ky)), y1 = Math.min(LH, Math.ceil((r.bottom - host.top + 40)*ky));
-   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y*LW + x; a[i] = Math.max(a[i], k); } });
-  // feather the zones so the light fades rather than stops
-  const b = new Float32Array(LW*LH); for (let pass = 0; pass < 3; pass++) { for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) { let t = 0, c = 0; for (let d = -4; d <= 4; d++) { const xx = x + d; if (xx >= 0 && xx < LW) { t += a[y*LW + xx]; c++; } } b[y*LW + x] = t/c; }
-   for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) { let t = 0, c = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy >= 0 && yy < LH) { t += b[yy*LW + x]; c++; } } a[y*LW + x] = t/c; } }
-  for (let i = 0; i < a.length; i++) im.data[i*4 + 3] = a[i]*255;
-  mc.putImageData(im, 0, 0); masked = true;
+ { const px = new Uint8Array(4); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, mkTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+ let scale = 1, vw = 0, vh = 0;
+ const fit = () => { scale = Math.min(2, window.devicePixelRatio || 1); vw = window.innerWidth; vh = window.innerHeight; cv.width = Math.round(vw*scale); cv.height = Math.round(vh*scale); gl.viewport(0, 0, cv.width, cv.height); setColours(); setFlutes(vw); };
+ fit(); let rt; window.addEventListener('resize', () => { fit(); clearTimeout(rt); rt = setTimeout(setMask, 250); }); [300, 1500, 4000].forEach((ms) => setTimeout(setMask, ms));
+ const ripples = []; let last = null, lastT = 0;
+ const g = { cv };
+ // the cursor leaves a trail of soft ripples on the glass
+ g.stroke = (cx, cy) => { const now = performance.now(), py = cy - host.getBoundingClientRect().top; if (!last) { last = { x: cx, y: py, t: now }; return; } const d = Math.hypot(cx - last.x, py - last.y);
+  if (d > 70 || (d > 12 && now - last.t > 160)) { ripples.push({ x: cx, y: py, t0: now }); if (ripples.length > 8) ripples.shift(); last = { x: cx, y: py, t: now }; } };
+ g.draw = (t) => {
+  if (window.innerWidth !== vw || window.innerHeight !== vh) fit(); lastT = t;
+  const now = performance.now(), R = new Float32Array(32); for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 1400) ripples.splice(i, 1);
+  ripples.forEach((r, i) => { R[i*4] = r.x; R[i*4+1] = r.y; R[i*4+2] = (now - r.t0)/1400; R[i*4+3] = 1; });
+  gl.uniform2f(U('uRes'), cv.width, cv.height); gl.uniform1f(U('uScale'), scale); gl.uniform1f(U('uScroll'), -host.getBoundingClientRect().top); gl.uniform1f(U('uTime'), t/60);
+  gl.uniform2f(U('uPage'), host.clientWidth || vw, host.clientHeight || H); gl.uniform4fv(U('uR'), R); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
  };
- const remask = () => { clearTimeout(remask.t); remask.t = setTimeout(() => l_mask && l_mask(), 250); };
- window.addEventListener('resize', remask); [300, 1500, 4000].forEach((ms) => setTimeout(() => l_mask && l_mask(), ms));
- // the cursor's wake: a small grid of sideways pushes that spreads out and settles back
- const G = 6, GW = Math.ceil(LW/G) + 2, GH = Math.ceil(LH/G) + 2, fx = new Float32Array(GW*GH), fy = new Float32Array(GW*GH), tmp = new Float32Array(GW*GH);
- let live = 0, last = null, out = null; const ripples = [];
- const l = { cv };
- l.ripple = (p) => { if (p) { ripples.push({ x: p[0], y: p[1], t0: performance.now() }); if (ripples.length > 4) ripples.shift(); } };
- l.stroke = (p) => {
-  if (!p) { last = null; return; }
-  if (last) { const vx = p[0] - last[0], vy = p[1] - last[1], sp = Math.hypot(vx, vy*8); if (sp > 0.05) {
-   const cx = p[0]/G, cy = p[1]/G, R = 4.5, k = Math.min(1.2, sp*0.35);
-   for (let j = Math.max(1, Math.floor(cy - R*2)); j < Math.min(GH-1, Math.ceil(cy + R*2)); j++) for (let i = Math.max(1, Math.floor(cx - R)); i < Math.min(GW-1, Math.ceil(cx + R)); i++) {
-    const dx = (i - cx)/R, dy = (j - cy)/(R*2), w = Math.exp(-(dx*dx + dy*dy)*2.2); if (w < 0.02) continue; const n = j*GW + i;
-    fx[n] = Math.max(-14, Math.min(14, fx[n] + vx*k*w)); fy[n] = Math.max(-6, Math.min(6, fy[n] + vy*k*w*0.4)); }
-   live = 90; } }
-  last = p;
- };
- const settle = () => { for (const f of [fx, fy]) { for (let j = 1; j < GH-1; j++) for (let i = 1; i < GW-1; i++) { const n = j*GW + i; tmp[n] = (f[n]*4 + f[n-1] + f[n+1] + f[n-GW] + f[n+GW])/8; } for (let n = 0; n < f.length; n++) f[n] = tmp[n]*0.94; } };
- l.draw = (t) => {
-  const s = t/60; sctx.clearRect(0, 0, LW, LH);
-  for (const f of shafts) {
-   const x = (f.x + Math.sin(s*f.sp + f.ph)*f.drift)*sx, b = 0.5 + 0.5*Math.sin(s*f.sp*5.3 + f.bp), al = Math.max(0, f.a*(1 - f.br + f.br*b*b*1.35));
-   if (!f.img2) { sctx.globalAlpha = al; sctx.drawImage(f.img, x - f.img.width/2, 0); continue; }
-   const mix = 0.5 + 0.5*Math.sin(s*0.11 + f.cp); // each column slowly shifts between white and teal light
-   sctx.globalAlpha = Math.min(1, al*mix); sctx.drawImage(f.img, x - f.img.width/2, 0); sctx.globalAlpha = Math.min(1, al*(1 - mix)*1.15); sctx.drawImage(f.img2, x - f.img2.width/2, 0);
-  }
-  sctx.globalAlpha = 1;
-  if (masked) { sctx.globalCompositeOperation = 'destination-out'; sctx.drawImage(mask, 0, 0); sctx.globalCompositeOperation = 'source-over'; }
-  const now = performance.now(); for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 1700) ripples.splice(i, 1);
-  if (live <= 0 && !ripples.length) { ctx.clearRect(0, 0, LW, LH); ctx.drawImage(src, 0, 0); return; }
-  if (live > 0) { live--; settle(); }
-  // ripples: a ring expands from each click and bends the light it passes through (measured in page pixels so it stays round)
-  const rings = ripples.map((r) => { const k = (now - r.t0)/1700, e = 1 - Math.pow(1 - k, 2.2); return { x: r.x, y: r.y, rad: 30 + e*360, amp: 17*Math.pow(1 - k, 1.6), hi: 0.22*Math.pow(1 - k, 2) }; });
-  // bend the light: each pixel near the wake samples from where the push came from
-  const inp = sctx.getImageData(0, 0, LW, LH), a = inp.data; if (!out) out = ctx.createImageData(LW, LH); const o = out.data; o.set(a);
-  let x0 = GW, x1 = 0, y0 = GH, y1 = 0; for (let j = 1; j < GH-1; j++) for (let i = 1; i < GW-1; i++) { const n = j*GW + i; if (Math.abs(fx[n]) + Math.abs(fy[n]) > 0.05) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; } }
-  for (const r of rings) { const ext = r.rad + 60; x0 = Math.min(x0, Math.max(1, Math.floor((r.x - ext/4)/G))); x1 = Math.max(x1, Math.min(GW-2, Math.ceil((r.x + ext/4)/G))); y0 = Math.min(y0, Math.max(1, Math.floor((r.y - ext/8)/G))); y1 = Math.max(y1, Math.min(GH-2, Math.ceil((r.y + ext/8)/G))); }
-  if (x1 >= x0) for (let y = Math.max(0, (y0 - 1)*G); y < Math.min(LH, (y1 + 1)*G); y++) { const gy = y/G, j = gy|0, ty = gy - j;
-   for (let x = Math.max(0, (x0 - 1)*G); x < Math.min(LW, (x1 + 1)*G); x++) { const gx = x/G, i = gx|0, tx = gx - i, n = j*GW + i;
-    let dx = (fx[n]*(1-tx) + fx[n+1]*tx)*(1-ty) + (fx[n+GW]*(1-tx) + fx[n+GW+1]*tx)*ty, dy = (fy[n]*(1-tx) + fy[n+1]*tx)*(1-ty) + (fy[n+GW]*(1-tx) + fy[n+GW+1]*tx)*ty, glow = 0;
-    for (const r of rings) { const px = (x - r.x)*4, py = (y - r.y)*8, dd = Math.hypot(px, py) || 1, u = (dd - r.rad)/34; if (u < -3 || u > 3) continue; const g = Math.exp(-u*u)*Math.sin(u*1.6 + 0.4); dx += g*r.amp*px/dd/4; dy += g*r.amp*py/dd/8; glow += Math.exp(-u*u*1.8)*r.hi; }
-    if (dx > -0.04 && dx < 0.04 && dy > -0.04 && dy < 0.04 && glow < 0.004) continue;
-    let u = Math.round(x - dx), v = Math.round(y - dy); u = u < 0 ? 0 : u >= LW ? LW-1 : u; v = v < 0 ? 0 : v >= LH ? LH-1 : v;
-    const q = (v*LW + u)*4, r = (y*LW + x)*4, A0 = a[q+3]/255, A1 = Math.min(1, A0 + glow), w0 = A1 > 0 ? A0/A1 : 0;
-    o[r] = a[q]*w0 + 232*(1-w0); o[r+1] = a[q+1]*w0 + 246*(1-w0); o[r+2] = a[q+2]*w0 + 247*(1-w0); o[r+3] = A1*255; } }
-  ctx.putImageData(out, 0, 0);
- };
- return l;
+ let sr = 0; window.addEventListener('scroll', () => { if (sr) return; sr = requestAnimationFrame(() => { sr = 0; g.draw(lastT); }); }, { passive: true });
+ return g;
 }
 function makeRing(cv) {
  const W2 = 640, H2 = 440, TOP = 690, N = W2*H2; cv.width = W2; cv.height = H2;
@@ -229,10 +239,13 @@ function makeMesh(cv) {
  // assembly: each point starts in a soft cloud and spirals in, sweeping left to right
  const intro = pts.map((p) => { const g = rnd()*TAU, h = rnd()*2 - 1, r = 0.5 + rnd()*0.7, q = Math.sqrt(1 - h*h); return { s: [Math.cos(g)*q*r*1.3, h*r*0.6, Math.sin(g)*q*r], delay: 0.2 + p.u*1.0 + rnd()*0.4, dir: rnd() < 0.5 ? -1 : 1 }; });
  const DUR = 2.2, ease = (k) => 1 - Math.pow(1 - k, 4);
- const INK = [20,40,46], TEAL = [8,70,78], DEPTHS = 5, ALPHAS = 8, FILLS = 8, LW = [0.28, 0.42, 0.58, 0.74, 0.92];
- const lines = Array.from({ length: 2*DEPTHS*ALPHAS }, () => []), faces = Array.from({ length: FILLS }, () => []);
+ const INK = BG_DARK ? [198,226,230] : [20,40,46], TEAL = BG_DARK ? [118,212,218] : [8,70,78], DEPTHS = 5, ALPHAS = 8, FILLS = 8, LW = [0.28, 0.42, 0.58, 0.74, 0.92];
+ const LIT = 3, lines = Array.from({ length: LIT*DEPTHS*ALPHAS }, () => []), faces = Array.from({ length: FILLS }, () => []);
+ // glass tones: cool and faint away from the light, white then warm amber where the core shines through
+ const GLASS = BG_DARK ? [[150,200,206],[226,242,244],[255,206,160]] : [[20,40,46],[8,70,78],[8,70,78]];
+ const tone = (c, a) => 'rgba(' + GLASS[c].join(',') + ',' + a.toFixed(3) + ')';
  const colour = (c, a) => 'rgba(' + (c ? TEAL : INK).join(',') + ',' + a.toFixed(3) + ')';
- const ctx = cv.getContext('2d'), P = pts.map(() => [0, 0, 0]), R = pts.map(() => [0, 0, 0]), q = pts.map(() => [0, 0, 0, 0, 0, 0, 0]), E = new Float32Array(N);
+ const BL = new Float32Array(pts.length), ctx = cv.getContext('2d'), P = pts.map(() => [0, 0, 0]), R = pts.map(() => [0, 0, 0]), q = pts.map(() => [0, 0, 0, 0, 0, 0, 0]), E = new Float32Array(N);
  const LX = -0.38, LY = 0.62, LZ = 0.69;
  let cw = 0, ch = 0, dpr = 1, born = 0;
  const fit = () => { dpr = Math.min(3, window.devicePixelRatio || 1); cw = cv.clientWidth || 1280; ch = cv.clientHeight || DESIGN_H; const bw = Math.round(cw*dpr), bh = Math.round(ch*dpr); if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; } };
@@ -242,7 +255,8 @@ function makeMesh(cv) {
   const t = t0*0.75, now = (typeof performance !== 'undefined' ? performance.now() : Date.now())/1000; if (!born) born = now; const age = still ? 99 : now - born;
   if (cv.clientWidth && (Math.abs(cv.clientWidth - cw) > 1 || Math.abs(cv.clientHeight - ch) > 1)) fit();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const slot = ch > 400 ? ch - 200 : ch, S = Math.min(cw*0.35, Math.min(DESIGN_H, slot)*1.3), cx = cw/2, cy = ch/2 + Math.min(16, ch*0.03), m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const slot = ch > 400 ? ch - 320 : ch, S = Math.min(cw*(cw < 760 ? 0.4 : 0.46), Math.min(DESIGN_H, slot)*1.7), cx = cw/2, cy = ch/2 + Math.min(34, ch*0.05), soft = cw < 760 ? 0.5 : 1, m = d.mouse ? [d.mouse[0]/dpr, d.mouse[1]/dpr] : null;
+  const ts = t0/60, coreX = cw*(cw < 760 ? 0.66 : 0.62) + 26*Math.sin(ts*0.07) + 10*Math.sin(ts*0.19), host0 = Math.max(0, -(cv.getBoundingClientRect().top - (document.getElementById('top') || cv).getBoundingClientRect().top));
   const yaw = 0.24*Math.sin(t*0.0011), pitch = 0.2 + 0.05*Math.sin(t*0.0007), cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   for (let i = 0; i < N; i++) {
    const v = place(pts[i], t, P[i]), it = intro[i], k = Math.max(0, Math.min(1, (age - it.delay)/DUR)), e = ease(k); E[i] = e;
@@ -252,6 +266,7 @@ function makeMesh(cv) {
    const X0 = cx + xr*S*f, Y0 = cy - yr*S*f; let X = X0, Y = Y0, lit = 0;
    if (m) { const ex = X - m[0], ey = Y - m[1], dd = Math.hypot(ex, ey); if (dd < 170) { lit = 1 - dd/170; X += ex/(dd+1)*lit*22; Y += ey/(dd+1)*lit*22; } }
    const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit; o[4] = X0; o[5] = Y0; o[6] = Math.max(0, Math.min(1, (zz + 0.4)/0.8));
+   const bx = X - coreX, by = Math.max(0, Math.min(1, (Y + host0)/700)); BL[i] = Math.exp(-bx*bx/(2*190*190))*(0.45 + 0.55*by);
   }
   // faint facets: overlapping in the knots, so dense areas deepen like smoke
   for (let g = 0; g < FILLS; g++) faces[g].length = 0;
@@ -259,10 +274,10 @@ function makeMesh(cv) {
    const i = tris[n], j = tris[n+1], l = tris[n+2], show = sm(0.94, 1, Math.min(E[i], E[j], E[l])); if (show <= 0) continue;
    const A = R[i], B = R[j], C = R[l], ux = B[0]-A[0], uy = B[1]-A[1], uz = B[2]-A[2], vx = C[0]-A[0], vy = C[1]-A[1], vz = C[2]-A[2];
    const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx, nl = Math.hypot(nx, ny, nz) || 1, shade = Math.abs(nx*LX + ny*LY + nz*LZ)/nl, dp = (q[i][6] + q[j][6] + q[l][6])/3;
-   const al = (0.008 + 0.045*shade*shade)*(0.35 + 0.65*dp)*show, g = Math.min(FILLS-1, (al/0.053*FILLS)|0); if (g < 1) continue;
+   const rim = 1 - Math.abs(nz)/nl, bl = (BL[i] + BL[j] + BL[l])/3, al = BG_DARK ? (0.006 + 0.03*rim*rim + 0.07*bl*(0.4 + 0.6*rim))*(0.4 + 0.6*dp)*show*soft : (0.008 + 0.045*shade*shade)*(0.35 + 0.65*dp)*show, g = Math.min(FILLS-1, (al/0.053*FILLS)|0); if (g < 1) continue;
    faces[g].push(q[i], q[j], q[l]);
   }
-  for (let g = 1; g < FILLS; g++) { const F = faces[g]; if (!F.length) continue; ctx.fillStyle = colour(0, (g + 0.5)/FILLS*0.053); ctx.beginPath(); for (let n = 0; n < F.length; n += 3) { ctx.moveTo(F[n][0], F[n][1]); ctx.lineTo(F[n+1][0], F[n+1][1]); ctx.lineTo(F[n+2][0], F[n+2][1]); ctx.closePath(); } ctx.fill(); }
+  for (let g = 1; g < FILLS; g++) { const F = faces[g]; if (!F.length) continue; ctx.fillStyle = BG_DARK ? tone(1, (g + 0.5)/FILLS*0.053) : colour(0, (g + 0.5)/FILLS*0.053); ctx.beginPath(); for (let n = 0; n < F.length; n += 3) { ctx.moveTo(F[n][0], F[n][1]); ctx.lineTo(F[n+1][0], F[n+1][1]); ctx.lineTo(F[n+2][0], F[n+2][1]); ctx.closePath(); } ctx.fill(); }
   // links: weight and darkness follow depth; like strings they thin and fade when stretched
   for (let g = 0; g < lines.length; g++) lines[g].length = 0;
   for (let n = 0, e = 0; n < edges.length; n += 2, e++) {
@@ -270,14 +285,16 @@ function makeMesh(cv) {
    const s0 = Math.hypot(a[4]-b[4], a[5]-b[5]) || 1, s1 = Math.hypot(a[0]-b[0], a[1]-b[1]), stretch = (d3(P[i], P[j])/L0[e])*(s1/s0);
    const fade = Math.max(0, Math.min(1, 1 - (stretch - 1.05)*2.4))*join; if (fade <= 0.02) continue;
    const dp = (a[6] + b[6])/2; let dl = Math.min(DEPTHS-1, (dp*DEPTHS)|0); if (stretch > 1.1) dl = Math.max(0, dl - 1); else if (stretch < 0.93) dl = Math.min(DEPTHS-1, dl + 1);
-   const al = Math.min(1, (0.2 + 0.6*dp)*fade), k = Math.min(ALPHAS-1, (al*ALPHAS)|0); if (k < 1) continue;
-   lines[(tint[e]*DEPTHS + dl)*ALPHAS + k].push(a, b);
+   const bl = (BL[i] + BL[j])/2, al = Math.min(1, (BG_DARK ? (0.1 + 0.32*dp + 0.75*bl)*soft : 0.2 + 0.6*dp)*fade), k = Math.min(ALPHAS-1, (al*ALPHAS)|0); if (k < 1) continue;
+   const c = BG_DARK ? (bl > 0.55 ? 2 : bl > 0.22 ? 1 : 0) : tint[e];
+   lines[(c*DEPTHS + dl)*ALPHAS + k].push(a, b);
   }
-  ctx.lineCap = 'round';
-  for (let dl = 0; dl < DEPTHS; dl++) for (let c = 0; c < 2; c++) for (let k = 1; k < ALPHAS; k++) { const L = lines[(c*DEPTHS + dl)*ALPHAS + k]; if (!L.length) continue;
-   ctx.lineWidth = LW[dl]; ctx.strokeStyle = colour(c, (k + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
+  ctx.lineCap = 'round'; if (BG_DARK) ctx.globalCompositeOperation = 'lighter'; // glass edges add light rather than paint over it
+  for (let dl = 0; dl < DEPTHS; dl++) for (let c = 0; c < LIT; c++) for (let k = 1; k < ALPHAS; k++) { const L = lines[(c*DEPTHS + dl)*ALPHAS + k]; if (!L.length) continue;
+   ctx.lineWidth = LW[dl]; ctx.strokeStyle = BG_DARK ? tone(c, (k + 0.5)/ALPHAS) : colour(c, (k + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
   // nodes: crisp small dots, toned by depth, fading in as they arrive
-  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.4 + 0.55*dp)*Math.min(1, E[i]*2.5)); if (a < 0.03) continue; ctx.fillStyle = colour(0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.6 + 0.9*dp + o[3]*0.8, 0, TAU); ctx.fill(); }
+  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.4 + 0.55*dp)*Math.min(1, E[i]*2.5)); if (a < 0.03) continue; ctx.fillStyle = BG_DARK ? tone(BL[i] > 0.5 ? 2 : 1, Math.min(1, a*(0.45 + 0.8*BL[i])*soft)) : colour(0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.6 + 0.9*dp + o[3]*0.8, 0, TAU); ctx.fill(); }
+  ctx.globalCompositeOperation = 'source-over';
  };
  d.stats = { points: N, edges: edges.length/2, tris: tris.length/3 };
  return d;
@@ -572,13 +589,12 @@ class Component extends DCLogic {
    const reg = (kind) => (el) => { if (el && (!this.dots[kind] || this.dots[kind].cv !== el)) { this.dots[kind] = makeDots(el, kind); this.dots[kind].draw(0); this.start(); } };
    this.api = {
     texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); } },
-    lightRef: (el) => { if (el && (!this.light || this.light.cv !== el)) { this.light = makeLight(el); this.light.draw(0); this.start(); } },
+    glRef: (el) => { if (el && (!this.gl || this.gl.cv !== el)) { this.gl = makeGL(el, document.getElementById('top')); if (!this.gl) { el.style.display = 'none'; return; } this.gl.draw(0); this.start(); } },
     heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
-    tap: (e) => { if (this.light && !this.still) this.light.ripple(at(this.light.cv, e)); },
     move: (e) => {
      if (this.still) return;
-     if (this.light) this.light.stroke(at(this.light.cv, e));
+     if (this.gl) this.gl.stroke(e.clientX, e.clientY);
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
@@ -598,7 +614,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.light && this.t % 2 === 1) this.light.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.gl && this.t % 2 === 1) this.gl.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
