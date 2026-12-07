@@ -112,24 +112,67 @@ void main() {
  c += (h21(gl_FragCoord.xy + fract(uTime)) - 0.5)/160.0;
  gl_FragColor = vec4(c, 1.0);
 }`;
-// tube pass: each strand adds a rounded height profile into the field
+// the hologram's lines as optically clear glass rods: each pixel works out a cylinder cross-section and shows
+// the background refracted through it (with dispersion), dark total-internal-reflection bands inside the edges,
+// a cool tint where the glass is thickest, and crisp elongated highlights from long studio strip lights
 const GL_TUBE_V = `attribute vec2 aPos, aPerp; attribute vec3 aSWA; uniform vec2 uView;
-varying float vS, vT, vA;
-void main() { vS = aSWA.x; vT = aSWA.y; vA = aSWA.z; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
-const GL_TUBE_F = `precision highp float; varying float vS, vT, vA;
-void main() { float q = max(0.0, 1.0 - vS*vS - vT*vT); gl_FragColor = vec4(q*sqrt(q)*vA*0.62, 0.0, 0.0, 1.0); }`;
+varying vec2 vFc, vPerp; varying float vS, vW, vA;
+void main() { vFc = aPos; vPerp = aPerp; vS = aSWA.x; vW = aSWA.y; vA = aSWA.z; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
+const GL_TUBE_F = GL_COMMON + `varying vec2 vFc, vPerp; varying float vS, vW, vA;
+// the light as glass sees it: the same core and glows without the fine motion-blur streaks (they would read as dashes in a thin rod)
+vec3 coreSoft(vec2 p, float t) {
+ float dx = p.x - coreX(t), y0 = uDark > 0.5 ? -220.0 : 330.0, env = smoothstep(y0, y0 + 420.0, p.y)*(1.0 - smoothstep(880.0, 1500.0, p.y)), br = (0.86 + 0.14*sin(t*0.33))*(1.0 + uBoost);
+ float wide = exp(-dx*dx/(2.0*270.0*270.0)), mid = exp(-dx*dx/(2.0*120.0*120.0)), hot = exp(-dx*dx/(2.0*44.0*44.0)), warm = clamp((p.y - y0)/900.0, 0.0, 1.0); warm = warm*warm*(3.0 - 2.0*warm);
+ vec3 teal = vec3(0.22, 0.66, 0.70), amber = vec3(1.0, 0.42, 0.12), red = vec3(0.92, 0.22, 0.08);
+ return (teal*wide*0.4 + mix(teal, amber, 0.25 + 0.6*warm)*mid*0.5 + mix(amber, red, 0.4*warm)*hot*(0.2 + 0.5*warm))*env*0.88*br*(0.5 + 0.5*warm);
+}
+vec3 bgSoft(vec2 fc) { fc = clamp(fc, vec2(0.0), uView - 1.0); vec2 p = vec2(fc.x, fc.y + uScroll); float dim = texture2D(uMk, clamp(p/uPage, 0.0, 1.0)).a;
+ vec3 c = base(p); float lum = dot(c, vec3(0.299, 0.587, 0.114)); return c + (coreSoft(p, uTime) + glows(p, uTime))*(1.0 - dim)*(1.0 - 0.8*lum); }
+vec3 spectrum(float x) { return clamp(vec3(1.6 - abs(4.0*x - 0.6), 1.6 - abs(4.0*x - 2.0), 1.6 - abs(4.0*x - 3.4)), 0.0, 1.0); }
+float PXW = 0.1;
+float strip(float s, float c, float w) { float ww = max(w, PXW); return exp(-pow((s - c)/ww, 2.0))*min(1.0, w/ww*1.6); } // never thinner than a pixel, so it can't alias into dashes
+void main() {
+ float px = 1.2/(vW*uScale*0.5), as = abs(vS), cov = 1.0 - smoothstep(1.0 - px, 1.0 + px*0.6, as); PXW = 1.3/(vW*uScale*0.5);
+ if (cov <= 0.001) discard;
+ float s = clamp(vS, -1.0, 1.0), nz = sqrt(max(0.0, 1.0 - s*s));
+ vec2 nxy = vPerp*s, dir = vec2(vPerp.y, -vPerp.x);
+ // refraction through a glass cylinder (IOR ~1.52), each colour bent slightly differently
+ float k = vW*2.4*(1.0 - nz*0.35);
+ vec3 inside = vec3(bgSoft(vFc - nxy*k).r, bgSoft(vFc - nxy*k*1.045).g, bgSoft(vFc - nxy*k*1.09).b);
+ inside *= mix(vec3(1.0), vec3(0.78, 0.85, 0.92), nz*0.85);                       // thick glass: faint cool blue-grey
+ float tir = smoothstep(0.58 - PXW, 0.76 + PXW*0.5, as)*(1.0 - smoothstep(0.84 - PXW*0.5, 0.95 + PXW, as))*min(1.0, 0.3/PXW);
+ inside *= 1.0 - 0.88*tir;                                                         // inky bands from total internal reflection
+ // reflections: a bright lip where the surface turns away (fresnel)
+ float fr = 0.04 + 0.96*pow(1.0 - nz, 5.0);
+ vec3 col = mix(inside, vec3(0.16, 0.2, 0.21) + bgSoft(vFc + nxy*vW*4.0)*0.75, fr);
+ // long strip softboxes: one above, one to the left, and the warm core to the side; reflected highlights are crisp,
+ // the ones bent through the glass are softer and sit on the opposite side
+ vec2 p = vec2(vFc.x, vFc.y + uScroll);
+ vec3 Lc = coreSoft(vec2(p.x, max(p.y, 0.0) + 380.0), uTime)*1.2; float lc = dot(Lc, vec3(0.333));
+ float side = sign(coreX(uTime) - vFc.x);
+ float aTop = pow(abs(dir.x), 7.0), aLeft = pow(abs(dir.y), 9.0), dep = 0.35 + 0.65*vA;
+ float cTop = clamp(dot(vPerp, vec2(0.0, -1.0)), -1.0, 1.0)*0.55, cLeft = clamp(dot(vPerp, vec2(-1.0, 0.0)), -1.0, 1.0)*0.55, cCore = clamp(dot(vPerp, vec2(side, -0.2)), -1.0, 1.0)*0.6;
+ vec3 hl = vec3(1.0)*(strip(s, cTop, 0.07)*1.15*aTop + strip(s, cLeft, 0.06)*0.75*aLeft)
+         + vec3(0.92, 0.96, 1.0)*(strip(s, -cTop*0.7, 0.13)*0.32*aTop + strip(s, -cLeft*0.7, 0.12)*0.22*aLeft)
+         + (Lc*2.2 + vec3(lc)*0.6)*strip(s, cCore, 0.09) + Lc*0.8*strip(s, -cCore*0.65, 0.14);
+ col += hl*dep;
+ // chromatic dispersion: thin red-orange-blue fringes along the edges, strongest where the light is
+ float edge = smoothstep(0.8 - PXW, 0.93, as)*(1.0 - smoothstep(0.97 - PXW, 1.0, as))*min(1.0, 0.25/PXW);
+ col += spectrum((as - 0.8)/0.2)*edge*(0.1 + 0.9*lc + 0.5*max(strip(s, cTop, 0.3)*aTop, strip(s, cLeft, 0.3)*aLeft))*dep;
+ gl_FragColor = vec4(col, cov*vA);
+}`;
 function makeGL(cv, host) {
  const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); if (!gl) return null;
  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(o)); return null; } return o; };
  const link = (v, f) => { const a = sh(gl.VERTEX_SHADER, v), b = sh(gl.FRAGMENT_SHADER, f); if (!a || !b) return null; const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return null; } p.u = {}; return p; };
  const bgP = link('attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }', GL_BG); if (!bgP) return null;
  const tubeP = BG_DARK ? link(GL_TUBE_V, GL_TUBE_F) : null;
- const progs = [bgP];
+ const progs = [bgP].concat(tubeP ? [tubeP] : []);
  // the glass height field: half resolution is plenty (it is smooth), half-float where supported for clean normals
  let fieldTex = null, fieldFB = null, fw = 0, fh = 0, fieldType = gl.UNSIGNED_BYTE;
  if (tubeP) { const hf = gl.getExtension('OES_texture_half_float'), hfl = gl.getExtension('OES_texture_half_float_linear'); if (hf && hfl) fieldType = hf.HALF_FLOAT_OES; }
  const makeField = () => {
-  if (!tubeP) return; fw = Math.max(1, Math.round(cv.width/2)); fh = Math.max(1, Math.round(cv.height/2));
+  return; fw = Math.max(1, Math.round(cv.width/2)); fh = Math.max(1, Math.round(cv.height/2));
   if (!fieldTex) { fieldTex = gl.createTexture(); fieldFB = gl.createFramebuffer(); }
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fieldTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -145,7 +188,7 @@ function makeGL(cv, host) {
  const aQ = gl.getAttribLocation(bgP, 'a'), aPos = tubeP ? gl.getAttribLocation(tubeP, 'aPos') : -1, aPerp = tubeP ? gl.getAttribLocation(tubeP, 'aPerp') : -1, aSWA = tubeP ? gl.getAttribLocation(tubeP, 'aSWA') : -1;
  const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
  const flTex = tex(0), mkTex = tex(1);
- each((u) => { gl.uniform1i(u('uField'), 2); gl.uniform1i(u('uFl'), 0); gl.uniform1i(u('uMk'), 1); gl.uniform1f(u('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(u('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62); });
+ each((u) => { if (u('uField')) gl.uniform1i(u('uField'), 2); gl.uniform1i(u('uFl'), 0); gl.uniform1i(u('uMk'), 1); gl.uniform1f(u('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(u('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62); });
  // page colours, as in the static fallback
  const early = [0, 40, 110, 190, 270, 350], narrow = () => window.innerWidth < 760;
  const setColours = () => { const n = narrow(), sy = [], sc = []; T.stops.forEach((s, i) => { sy.push(n && i < early.length ? early[i] : s[0]); rgb(s[1]).forEach((v) => sc.push(v/255)); });
@@ -186,22 +229,18 @@ function makeGL(cv, host) {
   const scroll = -host.getBoundingClientRect().top, pw = host.clientWidth || vw, ph = host.clientHeight || H;
   each((u) => { gl.uniform2f(u('uRes'), cv.width, cv.height); gl.uniform2f(u('uView'), vw, vh); gl.uniform1f(u('uScale'), scale); gl.uniform1f(u('uScroll'), scroll); gl.uniform1f(u('uTime'), t/60);
    gl.uniform2f(u('uPage'), pw, ph); gl.uniform1f(u('uCoreDX'), CORE.dx); gl.uniform1f(u('uBoost'), CORE.boost); });
-  const hasField = !!(tubeP && fieldFB && tubeData && tubeVerts);
-  if (hasField) {
-   gl.bindFramebuffer(gl.FRAMEBUFFER, fieldFB); gl.viewport(0, 0, fw, fh); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-   gl.useProgram(tubeP); gl.uniform2f(U(tubeP, 'uView'), vw, vh); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(bgP); gl.disable(gl.BLEND); gl.uniform1f(U(bgP, 'uHasField'), 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad); if (aPos >= 0) { gl.disableVertexAttribArray(aPos); gl.disableVertexAttribArray(aPerp); gl.disableVertexAttribArray(aSWA); }
+  gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (tubeP && tubeData && tubeVerts) {
+   gl.useProgram(tubeP); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
    gl.bindBuffer(gl.ARRAY_BUFFER, tubeBuf); gl.bufferData(gl.ARRAY_BUFFER, tubeData.subarray(0, tubeVerts*7), gl.DYNAMIC_DRAW);
-   gl.disableVertexAttribArray(aQ);
+   if (aQ !== aPos && aQ !== aPerp && aQ !== aSWA) gl.disableVertexAttribArray(aQ);
    gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 28, 0);
    gl.enableVertexAttribArray(aPerp); gl.vertexAttribPointer(aPerp, 2, gl.FLOAT, false, 28, 8);
    gl.enableVertexAttribArray(aSWA); gl.vertexAttribPointer(aSWA, 3, gl.FLOAT, false, 28, 16);
-   gl.drawArrays(gl.TRIANGLES, 0, tubeVerts);
-   gl.disableVertexAttribArray(aPos); gl.disableVertexAttribArray(aPerp); gl.disableVertexAttribArray(aSWA);
-   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.BLEND);
+   gl.drawArrays(gl.TRIANGLES, 0, tubeVerts); gl.disable(gl.BLEND);
   }
-  gl.useProgram(bgP); gl.uniform1f(U(bgP, 'uHasField'), hasField ? 1 : 0); gl.uniform2f(U(bgP, 'uFieldPx'), 2.4/Math.max(1, fw), 2.4/Math.max(1, fh));
-  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fieldTex);
-  gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
  };
  let sr = 0; window.addEventListener('scroll', () => { if (sr) return; sr = requestAnimationFrame(() => { sr = 0; g.draw(lastT); }); }, { passive: true });
  return g;
@@ -352,7 +391,6 @@ function makeMesh(cv) {
    if (!d.medReach) { const rs = reach.slice().sort((x, y) => x - y); d.medReach = rs[Math.floor(rs.length/2)] || 1; } // strands thin out where the structure is crowded
    const r = cv.getBoundingClientRect(), list = [];
    for (let n = 0, e = 0; n < edges.length; n += 2, e++) {
-    if (!d.strong[e]) continue;
     const i = edges[n], j = edges[n+1], a = q[i], b = q[j], join = sm(0.9, 1, Math.min(E[i], E[j])); if (join <= 0) continue;
     const s0 = Math.hypot(a[4]-b[4], a[5]-b[5]) || 1, s1 = Math.hypot(a[0]-b[0], a[1]-b[1]), stretch = (d3(P[i], P[j])/L0[e])*(s1/s0);
     const fade = Math.max(0, Math.min(1, 1 - (stretch - 1.05)*2.4))*join; if (fade <= 0.02 || s1 < 0.5) continue;
@@ -360,21 +398,16 @@ function makeMesh(cv) {
    }
    list.sort((x, y) => x[0] - y[0]);
    const need = list.length*6*7; if (!d.buf || d.buf.length < need) d.buf = new Float32Array(need + 4096);
-   const B = d.buf, ph = cw < 760 ? 0.42 : 1, joint = {}; let o = 0;
+   const B = d.buf, ph = cw < 760 ? 0.5 : 1; let o = 0;
    for (const [dp, i, j, fade, stretch, e] of list) {
     const a = q[i], b = q[j], ax = a[0] + r.left, ay = a[1] + r.top, bx = b[0] + r.left, by = b[1] + r.top, L = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax)/L, dy = (by - ay)/L, nx = -dy, ny = dx;
-    const room = Math.max(0.42, Math.min(1.25, (reach[i] + reach[j])/(2*d.medReach))), w = (6.0 + 9.0*dp)*room*(1 + 0.14*Math.sin(t*0.012 + e*1.7))*(stretch < 0.93 ? 1.12 : stretch > 1.1 ? 0.8 : 1)*ph, hw = w*0.5 + 1.0, sE = hw/(w*0.5), ex = 0, ey = 0, al = Math.min(1, (0.28 + 0.72*dp*dp)*fade); // the back of the ribbon adds little glass, so front strands stay distinct
-    const V = (x, y, sv) => { B[o++] = x; B[o++] = y; B[o++] = nx; B[o++] = ny; B[o++] = sv; B[o++] = 0; B[o++] = al; };
-    const ji = joint[i] || (joint[i] = [a[0] + r.left, a[1] + r.top, 0, 0]), jj = joint[j] || (joint[j] = [b[0] + r.left, b[1] + r.top, 0, 0]); ji[2] = Math.max(ji[2], w); jj[2] = Math.max(jj[2], w); ji[3] = Math.max(ji[3], al); jj[3] = Math.max(jj[3], al);
+    w = (2.0 + 2.8*dp)*(stretch < 0.93 ? 1.1 : stretch > 1.1 ? 0.82 : 1)*ph, hw = w*0.5 + 1.0, sE = hw/(w*0.5), ex = dx*w*0.45, ey = dy*w*0.45, al = Math.min(1, (0.5 + 0.5*dp)*fade);
+    const V = (x, y, sv) => { B[o++] = x; B[o++] = y; B[o++] = nx; B[o++] = ny; B[o++] = sv; B[o++] = w; B[o++] = al; };
     const x0 = ax - ex, y0 = ay - ey, x1 = bx + ex, y1 = by + ey;
     V(x0 + nx*hw, y0 + ny*hw, sE); V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
     V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 - nx*hw, y1 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
    }
-   // a smooth rounded droplet at every joint, so strands flow into one another without seams
-   const js = Object.keys(joint); if (B.length < o + js.length*42) { const nb = new Float32Array(o + js.length*42 + 4096); nb.set(B.subarray(0, o)); d.buf = nb; }
-   const B2 = d.buf; for (const k of js) { const [x, y, ww, aa] = joint[k], rr = ww*0.5 + 1.0, sE = rr/(ww*0.5), Q = (px, py, sx, sy) => { B2[o++] = px; B2[o++] = py; B2[o++] = 0; B2[o++] = 0; B2[o++] = sx; B2[o++] = sy; B2[o++] = aa*0.92; };
-    Q(x - rr, y - rr, -sE, -sE); Q(x + rr, y - rr, sE, -sE); Q(x - rr, y + rr, -sE, sE); Q(x + rr, y - rr, sE, -sE); Q(x + rr, y + rr, sE, sE); Q(x - rr, y + rr, -sE, sE); }
-   d.sink(d.buf, o/7); return;
+   d.sink(B, o/7); return;
   }
   // faint facets: overlapping in the knots, so dense areas deepen like smoke
   for (let g = 0; g < FILLS; g++) faces[g].length = 0;
