@@ -32,8 +32,9 @@ function makeTexture(cv) {
 // The gradient, colour pools and light are computed in page coordinates, so it lines up with the page as you scroll.
 // where the core light currently leans (eased toward the cursor); shared by the background and the hologram's lighting
 const CORE = { dx: 0, tx: 0, boost: 0, tb: 0, moved: 0 };
-const GL_FRAG = `precision highp float;
-uniform vec2 uRes; uniform float uScale, uScroll, uTime; uniform vec2 uPage;
+// shared shader code: page colours, the light core, and what is seen through the wide glass slabs at a screen point
+const GL_COMMON = `precision highp float;
+uniform vec2 uRes, uView; uniform float uScale, uScroll, uTime; uniform vec2 uPage;
 uniform float uSY[9]; uniform vec3 uSC[9]; uniform vec4 uB[5]; uniform vec4 uBC[5]; uniform sampler2D uFl; uniform float uFlW; uniform sampler2D uMk; uniform float uDark, uCoreX, uCoreDX, uBoost;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
 vec3 base(vec2 p) {
@@ -44,9 +45,10 @@ vec3 base(vec2 p) {
 }
 float h11(float x) { return fract(sin(x*127.1)*43758.5453); }
 float streak(float x) { float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(h11(i), h11(i + 1.0), f); }
+float coreX(float t) { return uCoreX*uPage.x + 26.0*sin(t*0.07) + 10.0*sin(t*0.19) + uCoreDX; }
 // the luminous core: teal at its edges, amber to reddish at its heart, softly motion-blurred, breathing slowly
 vec3 core(vec2 p, float t) {
- float W = uPage.x, cx = uCoreX*W + 26.0*sin(t*0.07) + 10.0*sin(t*0.19) + uCoreDX, dx = p.x - cx;
+ float dx = p.x - coreX(t);
  float y0 = uDark > 0.5 ? -220.0 : 330.0, env = smoothstep(y0, y0 + 420.0, p.y)*(1.0 - smoothstep(880.0, 1500.0, p.y));
  float s = 0.8 + 0.2*streak(p.x/6.0 + 1.0) + 0.12*streak(p.x/21.0 + 3.0), br = (0.86 + 0.14*sin(t*0.33))*(1.0 + uBoost);
  float wide = exp(-dx*dx/(2.0*270.0*270.0)), mid = exp(-dx*dx/(2.0*120.0*120.0)), hot = exp(-dx*dx/(2.0*44.0*44.0));
@@ -64,41 +66,74 @@ vec3 scene(vec2 p, float t, float dim) {
  float lum = dot(c, vec3(0.299, 0.587, 0.114));
  return c + L*(1.0 - 0.8*lum);
 }
-void main() {
- vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y)/uScale, p = vec2(fc.x, fc.y + uScroll);
- // wide glass slabs: each shifts and slightly rescales the light behind it, with a faint edge where light catches
+// what the page shows at a screen point (css px): the scene seen through the wide glass slabs
+vec3 bgAt(vec2 fc) {
+ fc = clamp(fc, vec2(0.0), uView - 1.0);
+ vec2 p = vec2(fc.x, fc.y + uScroll);
  vec4 fl = texture2D(uFl, vec2((fc.x + 0.5)/uFlW, 0.5)); float t = fl.r, w = fl.g*240.0 + 2.0, tt = t - 0.5;
  float xc = p.x - tt*w, k = 0.9 + 0.2*h11(fl.b*91.0);
  vec2 q = vec2(xc + (p.x - xc)*k + (fl.b - 0.5)*44.0, p.y);
  float dim = texture2D(uMk, clamp(q/uPage, 0.0, 1.0)).a;
- vec3 L = core(q, uTime);
- vec3 c = scene(q, uTime, dim);
+ vec3 L = core(q, uTime), c = scene(q, uTime, dim);
  float e = abs(tt)*2.0, edge = smoothstep(1.0 - 2.0/w, 1.0, e);
  c *= 1.0 - 0.05*pow(e, 5.0);
- c += dot(L, vec3(0.33))*0.14*edge*(1.0 - dim);
- c += (h21(gl_FragCoord.xy + fract(uTime)) - 0.5)/160.0;
+ return c + dot(L, vec3(0.33))*0.14*edge*(1.0 - dim);
+}
+`;
+const GL_BG = GL_COMMON + `void main() {
+ vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y)/uScale;
+ vec3 c = bgAt(fc) + (h21(gl_FragCoord.xy + fract(uTime)) - 0.5)/160.0;
  gl_FragColor = vec4(c, 1.0);
+}`;
+// the hologram's tubes as real glass cylinders: each pixel shows the background bent through the tube,
+// reflects light at grazing edges, and catches a sharp glint only on the side facing the light core
+const GL_TUBE_V = `attribute vec2 aPos, aPerp; attribute vec3 aSWA; uniform vec2 uView;
+varying vec2 vFc, vPerp; varying float vS, vW, vA;
+void main() { vFc = aPos; vPerp = aPerp; vS = aSWA.x; vW = aSWA.y; vA = aSWA.z; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
+const GL_TUBE_F = GL_COMMON + `varying vec2 vFc, vPerp; varying float vS, vW, vA;
+void main() {
+ float px = 1.4/(vW*uScale*0.5), as = abs(vS), cov = 1.0 - smoothstep(1.0 - px, 1.0 + px*0.5, as);
+ if (cov <= 0.001) discard;
+ float s = clamp(vS, -1.0, 1.0), nz = sqrt(max(0.0, 1.0 - s*s)), fr = pow(1.0 - nz, 2.2);
+ vec3 behind = bgAt(vFc);
+ vec3 inside = bgAt(vFc - vPerp*s*vW*2.2);            // a cylinder lens flips and bends what lies behind it
+ vec3 rim = bgAt(vFc + vPerp*s*vW*5.0);               // grazing edges mirror light from further out
+ vec2 p = vec2(vFc.x, vFc.y + uScroll);
+ vec3 L = core(vec2(p.x, max(p.y, 0.0) + 380.0), uTime)*1.25 + glows(p, uTime); float li = dot(L, vec3(0.333)); // glints take the core's warm light
+ float side = sign(coreX(uTime) - vFc.x), hp = clamp(dot(vPerp, vec2(side, -0.35)), -1.0, 1.0)*0.62;
+ float spec = exp(-pow((s - hp)/0.13, 2.0)), spec2 = exp(-pow((s + hp*0.8)/0.09, 2.0))*0.35;
+ vec3 col = mix(behind, inside*0.96, 0.85) + vec3(0.012, 0.03, 0.034)*(0.6 + 0.4*nz);
+ col = mix(col, rim*1.6 + vec3(0.07, 0.11, 0.115), fr*0.8);
+ col += (L*2.6 + vec3(li)*0.7)*spec + L*spec2*1.4;      // glints, coloured by the light that makes them
+ col += vec3(0.11, 0.16, 0.165)*smoothstep(0.8, 1.0, as)*(1.0 - 0.6*li); // a fine glass outline so the form reads in the dark
+ gl_FragColor = vec4(col, cov*vA);
 }`;
 function makeGL(cv, host) {
  const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); if (!gl) return null;
  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(o)); return null; } return o; };
- const vs = sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'), fs = sh(gl.FRAGMENT_SHADER, GL_FRAG); if (!vs || !fs) return null;
- const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null; gl.useProgram(pr);
- const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
- const al = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
- const U = (n) => gl.getUniformLocation(pr, n);
+ const link = (v, f) => { const a = sh(gl.VERTEX_SHADER, v), b = sh(gl.FRAGMENT_SHADER, f); if (!a || !b) return null; const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return null; } p.u = {}; return p; };
+ const bgP = link('attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }', GL_BG); if (!bgP) return null;
+ const tubeP = BG_DARK ? link(GL_TUBE_V, GL_TUBE_F) : null;
+ const progs = [bgP].concat(tubeP ? [tubeP] : []);
+ const U = (p, n) => (n in p.u ? p.u[n] : (p.u[n] = gl.getUniformLocation(p, n)));
+ const each = (fn) => progs.forEach((p) => { gl.useProgram(p); fn((n) => U(p, n)); });
+ const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+ const tubeBuf = gl.createBuffer(); let tubeData = null, tubeVerts = 0;
+ const aQ = gl.getAttribLocation(bgP, 'a'), aPos = tubeP ? gl.getAttribLocation(tubeP, 'aPos') : -1, aPerp = tubeP ? gl.getAttribLocation(tubeP, 'aPerp') : -1, aSWA = tubeP ? gl.getAttribLocation(tubeP, 'aSWA') : -1;
  const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
- const flTex = tex(0), mkTex = tex(1); gl.uniform1i(U('uFl'), 0); gl.uniform1i(U('uMk'), 1); gl.uniform1f(U('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(U('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62);
+ const flTex = tex(0), mkTex = tex(1);
+ each((u) => { gl.uniform1i(u('uFl'), 0); gl.uniform1i(u('uMk'), 1); gl.uniform1f(u('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(u('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62); });
  // page colours, as in the static fallback
  const early = [0, 40, 110, 190, 270, 350], narrow = () => window.innerWidth < 760;
  const setColours = () => { const n = narrow(), sy = [], sc = []; T.stops.forEach((s, i) => { sy.push(n && i < early.length ? early[i] : s[0]); rgb(s[1]).forEach((v) => sc.push(v/255)); });
-  gl.uniform1fv(U('uSY'), sy); gl.uniform3fv(U('uSC'), sc); const pw = host.clientWidth || window.innerWidth, b = [], bc = [];
-  T.blobs.forEach((x) => { const off = n && x[1] <= 700; b.push(x[0]*pw/1280, x[1], x[2]*pw/1280, x[3]); rgb(x[4]).forEach((v) => bc.push(v/255)); bc.push(off ? 0 : x[5]); }); gl.uniform4fv(U('uB'), b); gl.uniform4fv(U('uBC'), bc); };
- // flutes of mixed widths: mostly narrow, some medium, a few wide
+  const pw = host.clientWidth || window.innerWidth, b = [], bc = [];
+  T.blobs.forEach((x) => { const off = n && x[1] <= 700; b.push(x[0]*pw/1280, x[1], x[2]*pw/1280, x[3]); rgb(x[4]).forEach((v) => bc.push(v/255)); bc.push(off ? 0 : x[5]); });
+  each((u) => { gl.uniform1fv(u('uSY'), sy); gl.uniform3fv(u('uSC'), sc); gl.uniform4fv(u('uB'), b); gl.uniform4fv(u('uBC'), bc); gl.uniform1f(u('uCoreX'), n ? 0.66 : 0.62); }); };
+ // wide glass slabs of mixed widths
  const setFlutes = (wcss) => { let seed = 307; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, n = Math.min(4096, Math.ceil(wcss) + 2), d = new Uint8Array(n*4); let x = 0;
   const ws = wcss < 760 ? 0.55 : 1; while (x < n) { const r = rnd(), w = (r < 0.35 ? 36 + rnd()*40 : r < 0.8 ? 80 + rnd()*70 : 150 + rnd()*90)*ws, ph = rnd(); for (let i = 0; i < Math.ceil(w) && x < n; i++, x++) { d[x*4] = Math.min(255, (i + 0.5)/w*255); d[x*4+1] = Math.min(255, (w - 2)/240*255); d[x*4+2] = ph*255; d[x*4+3] = 255; } }
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, flTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.uniform1f(U('uFlW'), n); };
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); each((u) => gl.uniform1f(u('uFlW'), n)); };
  // stage lighting: light dims behind text, cards and the particle hologram (a soft mask in page coordinates)
  const setMask = () => {
   const r0 = host.getBoundingClientRect(); if (!r0.width) return; const MW = 256, MH = 512, kx = MW/r0.width, ky = MH/r0.height, a = new Float32Array(MW*MH);
@@ -116,15 +151,30 @@ function makeGL(cv, host) {
  const fit = () => { scale = Math.min(2, window.devicePixelRatio || 1); vw = window.innerWidth; vh = window.innerHeight; cv.width = Math.round(vw*scale); cv.height = Math.round(vh*scale); gl.viewport(0, 0, cv.width, cv.height); setColours(); setFlutes(vw); };
  fit(); let rt; window.addEventListener('resize', () => { fit(); clearTimeout(rt); rt = setTimeout(setMask, 250); }); [300, 1500, 4000].forEach((ms) => setTimeout(setMask, ms));
  let lastT = 0;
- const g = { cv };
+ const g = { cv, tubes: !!tubeP };
  // the light core leans gently toward the cursor and brightens a little, then drifts home when the mouse rests
  g.stroke = (cx, cy) => { const base = vw*(vw < 760 ? 0.66 : 0.62), d = cx - base; CORE.tx = Math.max(-220, Math.min(220, d*0.35)); CORE.tb = 0.12*Math.exp(-d*d/(2*420*420)); CORE.moved = performance.now(); };
+ // the hologram hands over its tube geometry each frame (screen css px, already depth-sorted back to front)
+ g.setTubes = (data, verts) => { tubeData = data; tubeVerts = verts; };
  g.draw = (t) => {
   if (window.innerWidth !== vw || window.innerHeight !== vh) fit(); lastT = t;
   if (performance.now() - CORE.moved > 3000) { CORE.tx = 0; CORE.tb = 0; }
   CORE.dx += (CORE.tx - CORE.dx)*0.035; CORE.boost += (CORE.tb - CORE.boost)*0.035;
-  gl.uniform2f(U('uRes'), cv.width, cv.height); gl.uniform1f(U('uScale'), scale); gl.uniform1f(U('uScroll'), -host.getBoundingClientRect().top); gl.uniform1f(U('uTime'), t/60);
-  gl.uniform2f(U('uPage'), host.clientWidth || vw, host.clientHeight || H); gl.uniform1f(U('uCoreDX'), CORE.dx); gl.uniform1f(U('uBoost'), CORE.boost); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const scroll = -host.getBoundingClientRect().top, pw = host.clientWidth || vw, ph = host.clientHeight || H;
+  each((u) => { gl.uniform2f(u('uRes'), cv.width, cv.height); gl.uniform2f(u('uView'), vw, vh); gl.uniform1f(u('uScale'), scale); gl.uniform1f(u('uScroll'), scroll); gl.uniform1f(u('uTime'), t/60);
+   gl.uniform2f(u('uPage'), pw, ph); gl.uniform1f(u('uCoreDX'), CORE.dx); gl.uniform1f(u('uBoost'), CORE.boost); });
+  gl.useProgram(bgP); gl.disable(gl.BLEND); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  if (aPos >= 0) { gl.disableVertexAttribArray(aPos); gl.disableVertexAttribArray(aPerp); gl.disableVertexAttribArray(aSWA); }
+  gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (tubeP && tubeData && tubeVerts) {
+   gl.useProgram(tubeP); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+   gl.bindBuffer(gl.ARRAY_BUFFER, tubeBuf); gl.bufferData(gl.ARRAY_BUFFER, tubeData.subarray(0, tubeVerts*7), gl.DYNAMIC_DRAW);
+   if (aQ !== aPos && aQ !== aPerp && aQ !== aSWA) gl.disableVertexAttribArray(aQ);
+   gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 28, 0);
+   gl.enableVertexAttribArray(aPerp); gl.vertexAttribPointer(aPerp, 2, gl.FLOAT, false, 28, 8);
+   gl.enableVertexAttribArray(aSWA); gl.vertexAttribPointer(aSWA, 3, gl.FLOAT, false, 28, 16);
+   gl.drawArrays(gl.TRIANGLES, 0, tubeVerts);
+  }
  };
  let sr = 0; window.addEventListener('scroll', () => { if (sr) return; sr = requestAnimationFrame(() => { sr = 0; g.draw(lastT); }); }, { passive: true });
  return g;
@@ -264,6 +314,29 @@ function makeMesh(cv) {
    if (m) { const ex = X - m[0], ey = Y - m[1], dd = Math.hypot(ex, ey); if (dd < 170) { lit = 1 - dd/170; X += ex/(dd+1)*lit*22; Y += ey/(dd+1)*lit*22; } }
    const o = q[i]; o[0] = X; o[1] = Y; o[2] = zz; o[3] = lit; o[4] = X0; o[5] = Y0; o[6] = Math.max(0, Math.min(1, (zz + 0.4)/0.8));
    const bx = X - coreX, by = Math.max(0, Math.min(1, (Y + host0)/700)); BL[i] = Math.exp(-bx*bx/(2*190*190))*(0.45 + 0.55*by)*(1 + CORE.boost*2);
+  }
+  // glass mode: hand the tubes to the graphics card, which draws them as real refracting glass over the background
+  if (d.sink) {
+   if (!d.cleared) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); d.cleared = true; }
+   const r = cv.getBoundingClientRect(), list = [];
+   for (let n = 0, e = 0; n < edges.length; n += 2, e++) {
+    const i = edges[n], j = edges[n+1], a = q[i], b = q[j], join = sm(0.9, 1, Math.min(E[i], E[j])); if (join <= 0) continue;
+    const s0 = Math.hypot(a[4]-b[4], a[5]-b[5]) || 1, s1 = Math.hypot(a[0]-b[0], a[1]-b[1]), stretch = (d3(P[i], P[j])/L0[e])*(s1/s0);
+    const fade = Math.max(0, Math.min(1, 1 - (stretch - 1.05)*2.4))*join; if (fade <= 0.02 || s1 < 0.5) continue;
+    const dp = (a[6] + b[6])/2; list.push([dp, i, j, fade, stretch]);
+   }
+   list.sort((x, y) => x[0] - y[0]);
+   const need = list.length*6*7; if (!d.buf || d.buf.length < need) d.buf = new Float32Array(need + 4096);
+   const B = d.buf, ph = cw < 760 ? 0.72 : 1; let o = 0;
+   for (const [dp, i, j, fade, stretch] of list) {
+    const a = q[i], b = q[j], ax = a[0] + r.left, ay = a[1] + r.top, bx = b[0] + r.left, by = b[1] + r.top, L = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax)/L, dy = (by - ay)/L, nx = -dy, ny = dx;
+    const w = (2.0 + 3.0*dp)*(stretch < 0.93 ? 1.12 : stretch > 1.1 ? 0.82 : 1)*ph, hw = w*0.5 + 1.0, sE = hw/(w*0.5), ex = dx*w*0.45, ey = dy*w*0.45, al = Math.min(1, (0.55 + 0.45*dp)*fade);
+    const V = (x, y, sv) => { B[o++] = x; B[o++] = y; B[o++] = nx; B[o++] = ny; B[o++] = sv; B[o++] = w; B[o++] = al; };
+    const x0 = ax - ex, y0 = ay - ey, x1 = bx + ex, y1 = by + ey;
+    V(x0 + nx*hw, y0 + ny*hw, sE); V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
+    V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 - nx*hw, y1 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
+   }
+   d.sink(B, o/7); return;
   }
   // faint facets: overlapping in the knots, so dense areas deepen like smoke
   for (let g = 0; g < FILLS; g++) faces[g].length = 0;
@@ -595,8 +668,9 @@ class Component extends DCLogic {
    const reg = (kind) => (el) => { if (el && (!this.dots[kind] || this.dots[kind].cv !== el)) { this.dots[kind] = makeDots(el, kind); this.dots[kind].draw(0); this.start(); } };
    this.api = {
     texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); } },
-    glRef: (el) => { if (el && (!this.gl || this.gl.cv !== el)) { this.gl = makeGL(el, document.getElementById('top')); if (!this.gl) { el.style.display = 'none'; return; } this.gl.draw(0); this.start(); } },
-    heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); this.dots.hero.draw(0); this.start(); } },
+    glRef: (el) => { if (el && (!this.gl || this.gl.cv !== el)) { this.gl = makeGL(el, document.getElementById('top')); if (!this.gl) { el.style.display = 'none'; return; } this.api.linkGlass(); this.gl.draw(0); this.start(); } },
+    linkGlass: () => { const h = this.dots && this.dots.hero; if (this.gl && this.gl.tubes && h && !h.sink) { h.sink = (b, n) => this.gl.setTubes(b, n); } },
+    heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); if (this.api && this.api.linkGlass) this.api.linkGlass(); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
      if (this.still) return;
@@ -620,7 +694,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.gl && this.t % 2 === 1) this.gl.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.gl && this.t % 2 === 1) { const h = this.dots.hero; if (h && h.sink) h.draw(this.t); this.gl.draw(this.t); } if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => { if (!this.dots[k].sink) this.dots[k].draw(this.t); }); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }
