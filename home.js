@@ -239,7 +239,7 @@ function makeMesh(cv) {
  // assembly: each point starts in a soft cloud and spirals in, sweeping left to right
  const intro = pts.map((p) => { const g = rnd()*TAU, h = rnd()*2 - 1, r = 0.5 + rnd()*0.7, q = Math.sqrt(1 - h*h); return { s: [Math.cos(g)*q*r*1.3, h*r*0.6, Math.sin(g)*q*r], delay: 0.2 + p.u*1.0 + rnd()*0.4, dir: rnd() < 0.5 ? -1 : 1 }; });
  const DUR = 2.2, ease = (k) => 1 - Math.pow(1 - k, 4);
- const INK = BG_DARK ? [198,226,230] : [20,40,46], TEAL = BG_DARK ? [118,212,218] : [8,70,78], DEPTHS = 5, ALPHAS = 8, FILLS = 8, LW = [0.28, 0.42, 0.58, 0.74, 0.92];
+ const INK = BG_DARK ? [198,226,230] : [20,40,46], TEAL = BG_DARK ? [118,212,218] : [8,70,78], DEPTHS = 5, ALPHAS = 8, FILLS = 8, LW = BG_DARK ? [0.8, 1.1, 1.45, 1.85, 2.3] : [0.28, 0.42, 0.58, 0.74, 0.92];
  const LIT = 3, lines = Array.from({ length: LIT*DEPTHS*ALPHAS }, () => []), faces = Array.from({ length: FILLS }, () => []);
  // glass tones: cool and faint away from the light, white then warm amber where the core shines through
  const GLASS = BG_DARK ? [[150,200,206],[226,242,244],[255,206,160]] : [[20,40,46],[8,70,78],[8,70,78]];
@@ -291,9 +291,18 @@ function makeMesh(cv) {
   }
   ctx.lineCap = 'round'; if (BG_DARK) ctx.globalCompositeOperation = 'lighter'; // glass edges add light rather than paint over it
   for (let dl = 0; dl < DEPTHS; dl++) for (let c = 0; c < LIT; c++) for (let k = 1; k < ALPHAS; k++) { const L = lines[(c*DEPTHS + dl)*ALPHAS + k]; if (!L.length) continue;
-   ctx.lineWidth = LW[dl]; ctx.strokeStyle = BG_DARK ? tone(c, (k + 0.5)/ALPHAS) : colour(c, (k + 0.5)/ALPHAS); ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); } ctx.stroke(); }
+   const al = (k + 0.5)/ALPHAS; ctx.beginPath(); for (let n = 0; n < L.length; n += 2) { ctx.moveTo(L[n][0], L[n][1]); ctx.lineTo(L[n+1][0], L[n+1][1]); }
+   if (!BG_DARK) { ctx.lineWidth = LW[dl]; ctx.strokeStyle = colour(c, al); ctx.stroke(); continue; }
+   // glass tubes: a soft translucent body, then a thin bright highlight along the side facing the light (upper left)
+   const wd = LW[dl]*1.5*(cw < 760 ? 0.7 : 1);
+   ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = wd; ctx.strokeStyle = tone(c, al*0.42); ctx.stroke(); // tube walls catch light at their edges
+   ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = wd*0.48; ctx.strokeStyle = 'rgba(9,30,36,' + (al*0.4).toFixed(3) + ')'; ctx.stroke(); // the clear, darker middle of the tube
+   ctx.globalCompositeOperation = 'lighter'; ctx.save(); ctx.translate(-wd*0.22, -wd*0.22); ctx.lineWidth = Math.max(0.4, wd*0.16); ctx.strokeStyle = tone(Math.min(2, c + (c ? 0 : 1)), Math.min(1, al*0.75)); ctx.stroke(); ctx.restore(); }
   // nodes: crisp small dots, toned by depth, fading in as they arrive
-  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.4 + 0.55*dp)*Math.min(1, E[i]*2.5)); if (a < 0.03) continue; ctx.fillStyle = BG_DARK ? tone(BL[i] > 0.5 ? 2 : 1, Math.min(1, a*(0.45 + 0.8*BL[i])*soft)) : colour(0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.6 + 0.9*dp + o[3]*0.8, 0, TAU); ctx.fill(); }
+  for (let i = 0; i < N; i++) { const o = q[i], dp = o[6], a = Math.min(1, (0.4 + 0.55*dp)*Math.min(1, E[i]*2.5)); if (a < 0.03) continue; if (!BG_DARK) { ctx.fillStyle = colour(0, a); ctx.beginPath(); ctx.arc(o[0], o[1], 0.6 + 0.9*dp + o[3]*0.8, 0, TAU); ctx.fill(); continue; }
+   const rb = (1.1 + 1.5*dp + o[3]*0.8)*(cw < 760 ? 0.7 : 1), ga = Math.min(1, a*(0.45 + 0.8*BL[i])*soft), tc = BL[i] > 0.5 ? 2 : 1;
+   ctx.fillStyle = tone(tc, ga*0.3); ctx.beginPath(); ctx.arc(o[0], o[1], rb, 0, TAU); ctx.fill();
+   ctx.fillStyle = tone(tc, ga); ctx.beginPath(); ctx.arc(o[0] - rb*0.35, o[1] - rb*0.35, rb*0.35, 0, TAU); ctx.fill(); }
   ctx.globalCompositeOperation = 'source-over';
  };
  d.stats = { points: N, edges: edges.length/2, tris: tris.length/3 };
