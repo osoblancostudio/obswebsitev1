@@ -79,6 +79,16 @@ vec3 bgAt(vec2 fc) {
  c *= 1.0 - 0.05*pow(e, 5.0);
  return c + dot(L, vec3(0.33))*0.14*edge*(1.0 - dim);
 }
+// the light as glass sees it: the same core and glows without the fine motion-blur streaks (they would read as dashes in a thin rod)
+vec3 coreSoft(vec2 p, float t) {
+ float dx = p.x - coreX(t), y0 = uDark > 0.5 ? -220.0 : 330.0, env = smoothstep(y0, y0 + 420.0, p.y)*(1.0 - smoothstep(880.0, 1500.0, p.y)), br = (0.86 + 0.14*sin(t*0.33))*(1.0 + uBoost);
+ float wide = exp(-dx*dx/(2.0*270.0*270.0)), mid = exp(-dx*dx/(2.0*120.0*120.0)), hot = exp(-dx*dx/(2.0*44.0*44.0)), warm = clamp((p.y - y0)/900.0, 0.0, 1.0); warm = warm*warm*(3.0 - 2.0*warm);
+ vec3 teal = vec3(0.22, 0.66, 0.70), amber = vec3(1.0, 0.42, 0.12), red = vec3(0.92, 0.22, 0.08);
+ return (teal*wide*0.4 + mix(teal, amber, 0.25 + 0.6*warm)*mid*0.5 + mix(amber, red, 0.4*warm)*hot*(0.2 + 0.5*warm))*env*0.88*br*(0.5 + 0.5*warm);
+}
+vec3 coreSoftL(vec2 p) { return coreSoft(vec2(p.x, max(p.y, 0.0) + 380.0), uTime)*1.2; }
+vec3 bgSoft(vec2 fc) { fc = clamp(fc, vec2(0.0), uView - 1.0); vec2 p = vec2(fc.x, fc.y + uScroll); float dim = texture2D(uMk, clamp(p/uPage, 0.0, 1.0)).a;
+ vec3 c = base(p); float lum = dot(c, vec3(0.299, 0.587, 0.114)); return c + (coreSoft(p, uTime) + glows(p, uTime))*(1.0 - dim)*(1.0 - 0.8*lum); }
 `;
 // background with the hologram's liquid glass composited over it. The glass is a height field (drawn by the tube pass):
 // where strands meet, their fields add up and melt into smooth joints. Normals come from the field's slope.
@@ -115,19 +125,10 @@ void main() {
 // the hologram's lines as optically clear glass rods: each pixel works out a cylinder cross-section and shows
 // the background refracted through it (with dispersion), dark total-internal-reflection bands inside the edges,
 // a cool tint where the glass is thickest, and crisp elongated highlights from long studio strip lights
-const GL_TUBE_V = `attribute vec2 aPos, aPerp; attribute vec3 aSWA; uniform vec2 uView;
-varying vec2 vFc, vPerp; varying float vS, vW, vA;
-void main() { vFc = aPos; vPerp = aPerp; vS = aSWA.x; vW = aSWA.y; vA = aSWA.z; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
-const GL_TUBE_F = GL_COMMON + `varying vec2 vFc, vPerp; varying float vS, vW, vA;
-// the light as glass sees it: the same core and glows without the fine motion-blur streaks (they would read as dashes in a thin rod)
-vec3 coreSoft(vec2 p, float t) {
- float dx = p.x - coreX(t), y0 = uDark > 0.5 ? -220.0 : 330.0, env = smoothstep(y0, y0 + 420.0, p.y)*(1.0 - smoothstep(880.0, 1500.0, p.y)), br = (0.86 + 0.14*sin(t*0.33))*(1.0 + uBoost);
- float wide = exp(-dx*dx/(2.0*270.0*270.0)), mid = exp(-dx*dx/(2.0*120.0*120.0)), hot = exp(-dx*dx/(2.0*44.0*44.0)), warm = clamp((p.y - y0)/900.0, 0.0, 1.0); warm = warm*warm*(3.0 - 2.0*warm);
- vec3 teal = vec3(0.22, 0.66, 0.70), amber = vec3(1.0, 0.42, 0.12), red = vec3(0.92, 0.22, 0.08);
- return (teal*wide*0.4 + mix(teal, amber, 0.25 + 0.6*warm)*mid*0.5 + mix(amber, red, 0.4*warm)*hot*(0.2 + 0.5*warm))*env*0.88*br*(0.5 + 0.5*warm);
-}
-vec3 bgSoft(vec2 fc) { fc = clamp(fc, vec2(0.0), uView - 1.0); vec2 p = vec2(fc.x, fc.y + uScroll); float dim = texture2D(uMk, clamp(p/uPage, 0.0, 1.0)).a;
- vec3 c = base(p); float lum = dot(c, vec3(0.299, 0.587, 0.114)); return c + (coreSoft(p, uTime) + glows(p, uTime))*(1.0 - dim)*(1.0 - 0.8*lum); }
+const GL_TUBE_V = `attribute vec2 aPos, aPerp; attribute vec3 aSWA; attribute vec4 aAlong; uniform vec2 uView;
+varying vec2 vFc, vPerp; varying float vS, vW, vA; varying vec4 vAl;
+void main() { vFc = aPos; vPerp = aPerp; vS = aSWA.x; vW = aSWA.y; vA = aSWA.z; vAl = aAlong; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
+const GL_TUBE_F = GL_COMMON + `varying vec2 vFc, vPerp; varying float vS, vW, vA; varying vec4 vAl;
 vec3 spectrum(float x) { return clamp(vec3(1.6 - abs(4.0*x - 0.6), 1.6 - abs(4.0*x - 2.0), 1.6 - abs(4.0*x - 3.4)), 0.0, 1.0); }
 float PXW = 0.1;
 float strip(float s, float c, float w) { float ww = max(w, PXW); return exp(-pow((s - c)/ww, 2.0))*min(1.0, w/ww*1.6); } // never thinner than a pixel, so it can't alias into dashes
@@ -159,15 +160,29 @@ void main() {
  // chromatic dispersion: thin red-orange-blue fringes along the edges, strongest where the light is
  float edge = smoothstep(0.8 - PXW, 0.93, as)*(1.0 - smoothstep(0.97 - PXW, 1.0, as))*min(1.0, 0.25/PXW);
  col += spectrum((as - 0.8)/0.2)*edge*(0.1 + 0.9*lc + 0.5*max(strip(s, cTop, 0.3)*aTop, strip(s, cLeft, 0.3)*aLeft))*dep;
+ // light from the glowing joints travels into the rod and fades along it, brightest in the glass core
+ float fall = 6.0 + vW*2.2, gin = vAl.z*exp(-max(vAl.x, 0.0)/fall) + vAl.w*exp(-max(vAl.y - vAl.x, 0.0)/fall);
+ vec3 gcol = mix(vec3(0.84, 0.95, 0.98), vec3(1.0, 0.82, 0.62), clamp(lc*1.6, 0.0, 1.0));
+ col += gcol*gin*(0.15 + 0.85*nz*nz)*0.85;
  gl_FragColor = vec4(col, cov*vA);
+}`;
+const GL_DOT_V = `attribute vec2 aPos, aUV; attribute float aI; uniform vec2 uView; varying vec2 vUV; varying float vI; varying vec2 vFc;
+void main() { vUV = aUV; vI = aI; vFc = aPos; gl_Position = vec4(aPos.x/uView.x*2.0 - 1.0, 1.0 - aPos.y/uView.y*2.0, 0.0, 1.0); }`;
+const GL_DOT_F = GL_COMMON + `varying vec2 vUV; varying float vI; varying vec2 vFc;
+void main() {
+ float r2 = dot(vUV, vUV); if (r2 > 1.0) discard;
+ vec2 p = vec2(vFc.x, vFc.y + uScroll); float lc = dot(coreSoftL(p), vec3(0.333));
+ vec3 c = mix(vec3(0.86, 0.96, 1.0), vec3(1.0, 0.84, 0.64), clamp(lc*1.6, 0.0, 1.0));
+ float core = exp(-r2*70.0), halo = exp(-r2*8.0)*0.30 + exp(-r2*3.0)*0.08;   // a bright point that melts into a soft halo
+ gl_FragColor = vec4(c*(core*0.95 + halo)*vI*(1.0 - r2), 1.0);
 }`;
 function makeGL(cv, host) {
  const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); if (!gl) return null;
  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(o)); return null; } return o; };
  const link = (v, f) => { const a = sh(gl.VERTEX_SHADER, v), b = sh(gl.FRAGMENT_SHADER, f); if (!a || !b) return null; const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return null; } p.u = {}; return p; };
  const bgP = link('attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }', GL_BG); if (!bgP) return null;
- const tubeP = BG_DARK ? link(GL_TUBE_V, GL_TUBE_F) : null;
- const progs = [bgP].concat(tubeP ? [tubeP] : []);
+ const tubeP = BG_DARK ? link(GL_TUBE_V, GL_TUBE_F) : null, dotP = BG_DARK ? link(GL_DOT_V, GL_DOT_F) : null;
+ const progs = [bgP].concat(tubeP ? [tubeP] : [], dotP ? [dotP] : []);
  // the glass height field: half resolution is plenty (it is smooth), half-float where supported for clean normals
  let fieldTex = null, fieldFB = null, fw = 0, fh = 0, fieldType = gl.UNSIGNED_BYTE;
  if (tubeP) { const hf = gl.getExtension('OES_texture_half_float'), hfl = gl.getExtension('OES_texture_half_float_linear'); if (hf && hfl) fieldType = hf.HALF_FLOAT_OES; }
@@ -184,8 +199,10 @@ function makeGL(cv, host) {
  const U = (p, n) => (n in p.u ? p.u[n] : (p.u[n] = gl.getUniformLocation(p, n)));
  const each = (fn) => progs.forEach((p) => { gl.useProgram(p); fn((n) => U(p, n)); });
  const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
- const tubeBuf = gl.createBuffer(); let tubeData = null, tubeVerts = 0;
- const aQ = gl.getAttribLocation(bgP, 'a'), aPos = tubeP ? gl.getAttribLocation(tubeP, 'aPos') : -1, aPerp = tubeP ? gl.getAttribLocation(tubeP, 'aPerp') : -1, aSWA = tubeP ? gl.getAttribLocation(tubeP, 'aSWA') : -1;
+ const tubeBuf = gl.createBuffer(), dotBuf = gl.createBuffer(); let tubeData = null, tubeVerts = 0, dotData = null, dotVerts = 0;
+ const aQ = gl.getAttribLocation(bgP, 'a'), aPos = tubeP ? gl.getAttribLocation(tubeP, 'aPos') : -1, aPerp = tubeP ? gl.getAttribLocation(tubeP, 'aPerp') : -1, aSWA = tubeP ? gl.getAttribLocation(tubeP, 'aSWA') : -1, aAlong = tubeP ? gl.getAttribLocation(tubeP, 'aAlong') : -1;
+ const dPos = dotP ? gl.getAttribLocation(dotP, 'aPos') : -1, dUV = dotP ? gl.getAttribLocation(dotP, 'aUV') : -1, dI = dotP ? gl.getAttribLocation(dotP, 'aI') : -1;
+ const off = (...l) => l.forEach((x) => { if (x >= 0) gl.disableVertexAttribArray(x); });
  const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
  const flTex = tex(0), mkTex = tex(1);
  each((u) => { if (u('uField')) gl.uniform1i(u('uField'), 2); gl.uniform1i(u('uFl'), 0); gl.uniform1i(u('uMk'), 1); gl.uniform1f(u('uDark'), BG_DARK ? 1 : 0); gl.uniform1f(u('uCoreX'), window.innerWidth < 760 ? 0.66 : 0.62); });
@@ -221,7 +238,7 @@ function makeGL(cv, host) {
  // the light core leans gently toward the cursor and brightens a little, then drifts home when the mouse rests
  g.stroke = (cx, cy) => { const base = vw*(vw < 760 ? 0.66 : 0.62), d = cx - base; CORE.tx = Math.max(-220, Math.min(220, d*0.35)); CORE.tb = 0.12*Math.exp(-d*d/(2*420*420)); CORE.moved = performance.now(); };
  // the hologram hands over its tube geometry each frame (screen css px, already depth-sorted back to front)
- g.setTubes = (data, verts) => { tubeData = data; tubeVerts = verts; };
+ g.setTubes = (data, verts, dots, dn) => { tubeData = data; tubeVerts = verts; dotData = dots || null; dotVerts = dn || 0; };
  g.draw = (t) => {
   if (window.innerWidth !== vw || window.innerHeight !== vh) fit(); lastT = t;
   if (performance.now() - CORE.moved > 3000) { CORE.tx = 0; CORE.tb = 0; }
@@ -230,16 +247,25 @@ function makeGL(cv, host) {
   each((u) => { gl.uniform2f(u('uRes'), cv.width, cv.height); gl.uniform2f(u('uView'), vw, vh); gl.uniform1f(u('uScale'), scale); gl.uniform1f(u('uScroll'), scroll); gl.uniform1f(u('uTime'), t/60);
    gl.uniform2f(u('uPage'), pw, ph); gl.uniform1f(u('uCoreDX'), CORE.dx); gl.uniform1f(u('uBoost'), CORE.boost); });
   gl.useProgram(bgP); gl.disable(gl.BLEND); gl.uniform1f(U(bgP, 'uHasField'), 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, quad); if (aPos >= 0) { gl.disableVertexAttribArray(aPos); gl.disableVertexAttribArray(aPerp); gl.disableVertexAttribArray(aSWA); }
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad); off(aPos, aPerp, aSWA, aAlong, dPos, dUV, dI);
   gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (tubeP && tubeData && tubeVerts) {
    gl.useProgram(tubeP); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-   gl.bindBuffer(gl.ARRAY_BUFFER, tubeBuf); gl.bufferData(gl.ARRAY_BUFFER, tubeData.subarray(0, tubeVerts*7), gl.DYNAMIC_DRAW);
-   if (aQ !== aPos && aQ !== aPerp && aQ !== aSWA) gl.disableVertexAttribArray(aQ);
-   gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 28, 0);
-   gl.enableVertexAttribArray(aPerp); gl.vertexAttribPointer(aPerp, 2, gl.FLOAT, false, 28, 8);
-   gl.enableVertexAttribArray(aSWA); gl.vertexAttribPointer(aSWA, 3, gl.FLOAT, false, 28, 16);
-   gl.drawArrays(gl.TRIANGLES, 0, tubeVerts); gl.disable(gl.BLEND);
+   gl.bindBuffer(gl.ARRAY_BUFFER, tubeBuf); gl.bufferData(gl.ARRAY_BUFFER, tubeData.subarray(0, tubeVerts*11), gl.DYNAMIC_DRAW);
+   off(aQ);
+   gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 44, 0);
+   gl.enableVertexAttribArray(aPerp); gl.vertexAttribPointer(aPerp, 2, gl.FLOAT, false, 44, 8);
+   gl.enableVertexAttribArray(aSWA); gl.vertexAttribPointer(aSWA, 3, gl.FLOAT, false, 44, 16);
+   gl.enableVertexAttribArray(aAlong); gl.vertexAttribPointer(aAlong, 4, gl.FLOAT, false, 44, 28);
+   gl.drawArrays(gl.TRIANGLES, 0, tubeVerts); off(aPos, aPerp, aSWA, aAlong);
+   if (dotP && dotData && dotVerts) { // the joint lights add their glow on top
+    gl.useProgram(dotP); gl.blendFunc(gl.ONE, gl.ONE); gl.bindBuffer(gl.ARRAY_BUFFER, dotBuf); gl.bufferData(gl.ARRAY_BUFFER, dotData.subarray(0, dotVerts*5), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(dPos); gl.vertexAttribPointer(dPos, 2, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(dUV); gl.vertexAttribPointer(dUV, 2, gl.FLOAT, false, 20, 8);
+    gl.enableVertexAttribArray(dI); gl.vertexAttribPointer(dI, 1, gl.FLOAT, false, 20, 16);
+    gl.drawArrays(gl.TRIANGLES, 0, dotVerts); off(dPos, dUV, dI);
+   }
+   gl.disable(gl.BLEND);
   }
  };
  let sr = 0; window.addEventListener('scroll', () => { if (sr) return; sr = requestAnimationFrame(() => { sr = 0; g.draw(lastT); }); }, { passive: true });
@@ -397,17 +423,30 @@ function makeMesh(cv) {
     const dp = (a[6] + b[6])/2; list.push([dp, i, j, fade, stretch, e]);
    }
    list.sort((x, y) => x[0] - y[0]);
-   const need = list.length*6*7; if (!d.buf || d.buf.length < need) d.buf = new Float32Array(need + 4096);
+   const need = list.length*6*11; if (!d.buf || d.buf.length < need) d.buf = new Float32Array(need + 4096);
+   // each joint is a small light: brighter in front, a few larger ones, twinkling very slowly
+   const NI = d.NI || (d.NI = new Float32Array(N)); NI.fill(0);
+   for (const [dp, i, j] of list) { NI[i] = Math.max(NI[i], 1); NI[j] = Math.max(NI[j], 1); }
+   for (let i = 0; i < N; i++) if (NI[i]) { const pp = pts[i], tw = 0.72 + 0.28*Math.sin(t*0.02*pp.k + pp.q), big = pp.r > 1.5 ? 1.5 : 1; NI[i] = 0.78*(0.3 + 0.7*q[i][6])*tw*big*Math.min(1, E[i]*1.4)*(cw < 760 ? 0.42 : 1); }
    const B = d.buf, ph = cw < 760 ? 0.5 : 1; let o = 0;
    for (const [dp, i, j, fade, stretch, e] of list) {
     const a = q[i], b = q[j], ax = a[0] + r.left, ay = a[1] + r.top, bx = b[0] + r.left, by = b[1] + r.top, L = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax)/L, dy = (by - ay)/L, nx = -dy, ny = dx;
     w = (2.0 + 2.8*dp)*(stretch < 0.93 ? 1.1 : stretch > 1.1 ? 0.82 : 1)*ph, hw = w*0.5 + 1.0, sE = hw/(w*0.5), ex = dx*w*0.45, ey = dy*w*0.45, al = Math.min(1, (0.5 + 0.5*dp)*fade);
-    const V = (x, y, sv) => { B[o++] = x; B[o++] = y; B[o++] = nx; B[o++] = ny; B[o++] = sv; B[o++] = w; B[o++] = al; };
+    const elen = Math.hypot(ex, ey), Ltot = L, ia = NI[i]*0.9, ib = NI[j]*0.9;
+    const V = (x, y, sv, u) => { B[o++] = x; B[o++] = y; B[o++] = nx; B[o++] = ny; B[o++] = sv; B[o++] = w; B[o++] = al; B[o++] = u; B[o++] = Ltot; B[o++] = ia; B[o++] = ib; };
     const x0 = ax - ex, y0 = ay - ey, x1 = bx + ex, y1 = by + ey;
-    V(x0 + nx*hw, y0 + ny*hw, sE); V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
-    V(x0 - nx*hw, y0 - ny*hw, -sE); V(x1 - nx*hw, y1 - ny*hw, -sE); V(x1 + nx*hw, y1 + ny*hw, sE);
+    const u0 = -elen, u1 = L + elen;
+    V(x0 + nx*hw, y0 + ny*hw, sE, u0); V(x0 - nx*hw, y0 - ny*hw, -sE, u0); V(x1 + nx*hw, y1 + ny*hw, sE, u1);
+    V(x0 - nx*hw, y0 - ny*hw, -sE, u0); V(x1 - nx*hw, y1 - ny*hw, -sE, u1); V(x1 + nx*hw, y1 + ny*hw, sE, u1);
    }
-   d.sink(B, o/7); return;
+   // light quads at the joints
+   let nd = 0; for (let i = 0; i < N; i++) if (NI[i]) nd++;
+   if (!d.dots || d.dots.length < nd*30) d.dots = new Float32Array(nd*30 + 600);
+   const D = d.dots; let k = 0;
+   for (let i = 0; i < N; i++) { if (!NI[i]) continue; const x = q[i][0] + r.left, y = q[i][1] + r.top, rad = (9 + 13*q[i][6])*(pts[i].r > 1.5 ? 1.35 : 1)*(cw < 760 ? 0.6 : 1), I = NI[i];
+    const P = (sx, sy) => { D[k++] = x + sx*rad; D[k++] = y + sy*rad; D[k++] = sx; D[k++] = sy; D[k++] = I; };
+    P(-1, -1); P(1, -1); P(-1, 1); P(1, -1); P(1, 1); P(-1, 1); }
+   d.sink(B, o/11, D, k/5); return;
   }
   // faint facets: overlapping in the knots, so dense areas deepen like smoke
   for (let g = 0; g < FILLS; g++) faces[g].length = 0;
@@ -740,7 +779,7 @@ class Component extends DCLogic {
    this.api = {
     texRef: (el) => { if (el && (!this.tex || this.tex.cv !== el)) { this.tex = makeTexture(el); } },
     glRef: (el) => { if (el && (!this.gl || this.gl.cv !== el)) { this.gl = makeGL(el, document.getElementById('top')); if (!this.gl) { el.style.display = 'none'; return; } this.api.linkGlass(); this.gl.draw(0); this.start(); } },
-    linkGlass: () => { const h = this.dots && this.dots.hero; if (this.gl && this.gl.tubes && h && !h.sink) { h.sink = (b, n) => this.gl.setTubes(b, n); } },
+    linkGlass: () => { const h = this.dots && this.dots.hero; if (this.gl && this.gl.tubes && h && !h.sink) { h.sink = (b, n, dd, dn) => this.gl.setTubes(b, n, dd, dn); } },
     heroRef: (el) => { if (el && (!this.dots.hero || this.dots.hero.cv !== el)) { this.dots.hero = makeMesh(el); if (this.api && this.api.linkGlass) this.api.linkGlass(); this.dots.hero.draw(0); this.start(); } },
     ringRef: (el) => { if (el && !NARROW && (!this.ring || this.ring.cv !== el)) { this.ring = makeRing(el); this.ring.draw(0, null); this.start(); } },
     move: (e) => {
