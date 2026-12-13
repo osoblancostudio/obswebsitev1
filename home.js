@@ -297,7 +297,13 @@ function makeMesh(cv) {
  return d;
 }
 const holo = (() => {
-const W = 1050, H = 930, N = 15000, TAU = 6.2832;
+const G = (() => { const V = [
+ { D: 1, R: 1, CON: 1, bloom: 0.75, ga: 1, vary: 0 },
+ { D: 2, R: 1.42, CON: 1.3, bloom: 0.62, ga: 1.25, vary: 0.5, big: 0.3, surf: 0.7 },
+ { D: 3, R: 1.42, CON: 1.6, bloom: 0.56, ga: 1.3, vary: 0.7, big: 0.35, surf: 0.8 },
+ { D: 4, R: 1.42, CON: 1.95, bloom: 0.5, ga: 1.35, vary: 0.85, big: 0.4, surf: 0.88 }];
+ let k = 0; try { k = +(new URLSearchParams(location.search).get('grain') || 0); } catch (e) {} return V[k] || V[0]; })();
+const W = 1050, H = 930, N = Math.round(15000*G.D), TAU = 6.2832, PW = Math.round(W*G.R), PH = Math.round(H*G.R);
 const COL = [[150,222,232],[238,252,255],[255,138,72],[255,206,160],[72,168,186]];
 function rng(s) { return () => (s = (s*16807) % 2147483647) / 2147483647; }
 const V = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
@@ -328,6 +334,7 @@ function kit(seed) {
 function finish(K, view, labels, runs, live) {
   let L = K.L; const rnd = K.rnd, extra = live || [], M = N - extra.length;
   if (L.length > M) { const o = []; for (let i = 0; i < M; i++) o.push(L[Math.floor(i*L.length/M)]); L = o; }
+  if (G.D > 1) { const base = L.slice(), surf = base.filter((p) => p.n), j = () => (rnd() - 0.5)*0.012; while (L.length < M) { const p = surf.length && rnd() < G.surf ? surf[Math.floor(rnd()*surf.length)] : base[Math.floor(rnd()*base.length)]; L.push(Object.assign({}, p, { x: p.x + j(), y: p.y + j(), z: p.z + j(), a: p.a*0.8 })); } }
   while (L.length < M) L.push({ dust: true, x: rnd()*W, y: rnd()*H, a: 0.06+rnd()*0.2, c: rnd() > 0.85 ? 3 : 0, s: 1, tw: rnd()*TAU });
   return { pts: L.concat(extra), view, labels: labels || [], runs: runs || {}, live: !!live };
 }
@@ -420,9 +427,9 @@ function flow() {
 function hole() {
   const rnd = rng(23), L = [], add = (o) => L.push(Object.assign({ x: 0, y: 0, s: 1, a: 0.5, c: 0 }, o));
   const g2 = () => (rnd() + rnd() + rnd() - 1.5)/1.5;
-  for (let i = 0; i < 5600; i++) { const core = i < 3900, q = core ? 1 + g2()*0.13 : 1.03 + Math.pow(rnd(), 2)*0.6; add({ c: rnd() > 0.6 ? 3 : 2, s: rnd() > 0.965 ? 2 : 1, ring: { q, at: rnd()*TAU, v: (0.0032 + rnd()*0.0022)/q } }); }
-  for (let i = 0; i < 1500; i++) { const side = i%2 ? 1 : -1, t = rnd(); add({ c: rnd() > 0.5 ? 2 : 3, a: 0.7*(1-t), tail: { side, t, j: g2()*(7+t*52), v: 0.001+rnd()*0.0011 } }); }
-  for (let i = 0; i < 7000; i++) { const lane = ((i%32)/31)*2 - 1; add({ stream: { lane: lane + g2()*0.05, u: rnd(), v: 0.0008 + rnd()*0.0007, big: rnd() > 0.94 } }); }
+  for (let i = 0; i < 5600*G.D; i++) { const core = i < 3900*G.D, q = core ? 1 + g2()*0.13 : 1.03 + Math.pow(rnd(), 2)*0.6; add({ c: rnd() > 0.6 ? 3 : 2, s: rnd() > 0.965 ? 2 : 1, ring: { q, at: rnd()*TAU, v: (0.0032 + rnd()*0.0022)/q } }); }
+  for (let i = 0; i < 1500*G.D; i++) { const side = i%2 ? 1 : -1, t = rnd(); add({ c: rnd() > 0.5 ? 2 : 3, a: 0.7*(1-t), tail: { side, t, j: g2()*(7+t*52), v: 0.001+rnd()*0.0011 } }); }
+  for (let i = 0; i < 7000*G.D; i++) { const lane = ((i%32)/31)*2 - 1; add({ stream: { lane: lane + g2()*0.05, u: rnd(), v: 0.0008 + rnd()*0.0007, big: rnd() > 0.94 } }); }
   while (L.length < N) add({ dust: true, x: rnd()*W, y: rnd()*H, a: 0.08+rnd()*0.35, c: 0, tw: rnd()*TAU });
   return { pts: L, view: null, labels: [], runs: {} };
 }
@@ -444,16 +451,16 @@ function place(p, t, C, runs) {
   if (p.fall) y -= ((t*0.0014 + p.tw) % p.fall);
   if (p.spin) { const q = t*0.012, cs = Math.cos(q), sn = Math.sin(q); const ox = x; x = ox*cs - z*sn; z = ox*sn + z*cs; if (n) n = [n[0]*cs - n[2]*sn, n[1], n[0]*sn + n[2]*cs]; }
   const q = project(C, x, y, z);
-  if (n) { const nz0 = -n[0]*C.sy + n[2]*C.cy, nz = n[1]*C.sp + nz0*C.cp, rim = 1 - Math.abs(nz); a = a*(0.3 + 1.35*rim*rim + Math.max(0, n[1]*0.75 - n[0]*0.25)*0.55)*(nz < 0 ? 0.45 : 1); }
-  a *= Math.max(0.45, Math.min(1.25, 1 + q[3]*0.2))*C.v.gain;
+  if (n) { const nz0 = -n[0]*C.sy + n[2]*C.cy, nz = n[1]*C.sp + nz0*C.cp, rim = 1 - Math.abs(nz); a = a*(0.3/G.CON + 1.35*rim*rim*(0.6 + 0.4*G.CON) + Math.max(0, n[1]*0.75 - n[0]*0.25)*0.55*G.CON)*(nz < 0 ? 0.45/G.CON : 1); }
+  a *= Math.max(0.45/G.CON, Math.min(1.25 + 0.15*(G.CON - 1), 1 + q[3]*0.2*G.CON))*C.v.gain;
   if (p.tw !== undefined && !p.fall) a *= 0.8 + 0.2*Math.sin(t*0.03 + p.tw);
   if (q[2] > 1.16) s = 2;
   if (p.path) { const run = runs[p.path], gap = run + 1.1, back = (t*0.011 + p.path.charCodeAt(1)*0.53) % gap - p.s; if (back >= 0 && back < 0.5) { const lit = 1 - back/0.5; a = a*0.8 + lit; if (lit > 0.55) { s = 2; c = p.c === 2 ? 3 : 3; } if (lit > 0.9) { c = 1; s = 3; } } }
   return [q[0], q[1], s, Math.min(1, a), c];
 }
 // ---------- the product on the table changes as it spins, with a fresh set of props each time ----------
-const PN = 3600, RN = 2400, SN = 230, CYCLE = 330, MORPH = 120;
-function bag(seed, n, build) { const K = kit(seed); build(K); let L = K.L; const o = []; for (let i = 0; i < n; i++) o.push(L[Math.floor(i*L.length/n) % L.length]); return o; }
+const PN = Math.round(3600*G.D), RN = Math.round(2400*G.D), SN = Math.round(230*G.D), CYCLE = 330, MORPH = 120;
+function bag(seed, n, build) { const K = kit(seed); build(K); let L = K.L; const o = [], rep = n > L.length; for (let i = 0; i < n; i++) { const p = L[Math.floor(i*L.length/n) % L.length], j = rep ? () => (K.rnd() - 0.5)*0.01 : () => 0; o.push(Object.assign({}, p, { x: p.x + j(), y: p.y + j(), z: p.z + j() })); } return o; }
 function torus(K, c, R, r, n, a, col, axis, from, to) {
   for (let i = 0; i < n; i++) { const u = (from || 0) + K.rnd()*((to === undefined ? TAU : to) - (from || 0)), v = K.rnd()*TAU, cu = Math.cos(u), su = Math.sin(u), q = R + r*Math.cos(v), w = r*Math.sin(v), nr = Math.cos(v), nw = Math.sin(v);
     if (axis === 'y') K.add([c[0]+cu*q, c[1]+w, c[2]+su*q], a, col, { n: [cu*nr, nw, su*nr] });
@@ -530,22 +537,22 @@ function grain(m, slot, i, t) {
 }
 // grains are written straight into the pixel buffer, then a soft bloom is laid over them
 function plot(d, x, y, s, a, c) {
-  x |= 0; y |= 0; if (x < 1 || y < 1 || x >= W-3 || y >= H-3) return; const col = COL[c];
+  x = (x*G.R) | 0; y = (y*G.R) | 0; if (x < 1 || y < 1 || x >= PW-3 || y >= PH-3) return; const col = COL[c];
   const put = (i, al) => { if (al > d[i+3]*0.6) { d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; } d[i+3] += al; };
-  const i = (y*W + x)*4, v = a*255;
+  const i = (y*PW + x)*4, v = a*255, W = PW;
   put(i, v); if (s >= 2) { put(i+4, v); put(i+W*4, v); put(i+W*4+4, v*0.85); } else { put(i+4, v*0.28); put(i+W*4, v*0.28); }
   if (s >= 3) { put(i-4, v*0.5); put(i+8, v*0.5); put(i-W*4, v*0.5); put(i+W*8, v*0.5); }
 }
 function makeMorph(cv) {
-  cv.width = W; cv.height = H;
+  cv.width = PW; cv.height = PH;
   const rnd = rng(41), scenes = [studio(), flow(), hole()];
   scenes.forEach((s) => { const C = s.view && camera(s.view, 0); if (s.live) C.mix = mixAt(0); s.pts.forEach((p) => { const q = place(p, 0, C, s.runs); p.key = Math.atan2(q[1]-H/2, q[0]-W/2) + rnd()*0.7; }); s.pts.sort((a, b) => a.key - b.key); });
-  const grains = Array.from({ length: N }, (_, i) => ({ x: rnd()*W, y: rnd()*H, ox: rnd()*W, oy: rnd()*H, ph: rnd()*TAU, k: 0.03 + rnd()*0.075, a: 0, s: 1, c: rnd() > 0.88 ? 3 : 0 }));
-  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), small = document.createElement('canvas'); small.width = 210; small.height = 186; const sx = small.getContext('2d');
+  const grains = Array.from({ length: N }, (_, i) => ({ x: rnd()*W, y: rnd()*H, ox: rnd()*W, oy: rnd()*H, ph: rnd()*TAU, k: 0.03 + rnd()*0.075, a: 0, s: 1, c: rnd() > 0.88 ? 3 : 0, b: 1 - G.vary*0.5 + G.vary*Math.pow(rnd(), 1.6)*1.2, sz: rnd() < (G.big || 0) ? 1 : 0 }));
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(PW, PH), small = document.createElement('canvas'); small.width = 210; small.height = 186; const sx = small.getContext('2d');
   const d = { cv, mouse: null, active: -1, grains, form: 0, age: 0, tilt: [0,0] };
   d.draw = (t, still) => {
     const px = img.data; px.fill(0); d.age++;
-    const n = d.active, scene = n >= 0 ? scenes[n] : null, m = d.mouse;
+    const n = d.active, scene = n > 0 ? scenes[n] : null, m = d.mouse ? [d.mouse[0]/G.R, d.mouse[1]/G.R] : null;
     d.tilt[0] += ((m ? m[0]/W - 0.5 : 0) - d.tilt[0])*0.05; d.tilt[1] += ((m ? m[1]/H - 0.5 : 0) - d.tilt[1])*0.05;
     const C = scene && scene.view ? camera(scene.view, still ? 0 : t, d.tilt) : null;
     if (scene && scene.live) C.mix = mixAt(still ? 0 : d.age);
@@ -554,7 +561,7 @@ function makeMorph(cv) {
     for (let i = 0; i < N; i++) {
       const g = grains[i]; let tx, ty, ts, ta, tc;
       if (scene) { const v = place(scene.pts[i], t, C, scene.runs); tx = v[0]; ty = v[1]; ts = v[2]; ta = v[3]; tc = v[4]; }
-      else { tx = g.ox + Math.sin(t*0.0035 + g.ph)*60 + Math.sin(t*0.011 + g.ph*3)*8; ty = g.oy + Math.cos(t*0.0028 + g.ph*2)*55; ts = 1; ta = i % 4 ? 0.1 : 0.42; tc = i % 11 ? 0 : 3; }
+      else { tx = g.ox + Math.sin(t*0.0035 + g.ph)*60 + Math.sin(t*0.011 + g.ph*3)*8; ty = g.oy + Math.cos(t*0.0028 + g.ph*2)*55; ts = 1; ta = n === 0 ? 0 : i % 4 ? 0.1 : 0.42; tc = i % 11 ? 0 : 3; }
       // glide into place, then lock on so rotation and flow stay crisp; wrapped particles jump
       const ex = tx - g.x, ey = ty - g.y, far = Math.abs(ex) + Math.abs(ey);
       if (still || (g.lock && scene)) { g.x = tx; g.y = ty; } else { g.x += ex*g.k; g.y += ey*g.k; if (scene && (far < 7 || d.age > 100 + i%70)) g.lock = true; }
@@ -562,19 +569,256 @@ function makeMorph(cv) {
       let x = g.x, y = g.y, a = g.a, s = g.s;
       if (m) { const mx = x - m[0], my = y - m[1], e2 = mx*mx + my*my; if (e2 < 8100) { const e = Math.sqrt(e2), lit = 1 - e/90; x += mx/(e+1)*lit*lit*22; y += my/(e+1)*lit*lit*22; a += lit*0.35; } }
       if (scene) { const sd = Math.abs(y - scan); if (sd < 30) a += (1 - sd/30)*0.3*d.form; }
-      if (a > 0.025) plot(px, x, y, s, Math.min(1, a), g.c);
+      if (scene && !scene.pts[i].dust) a *= g.b*G.ga; else if (G.D > 1) a *= 0.7;
+      if (a > 0.025) plot(px, x, y, G.R > 1 ? s + g.sz : s, Math.min(1, a), g.c);
     }
     ctx.putImageData(img, 0, 0);
     sx.clearRect(0, 0, 210, 186); sx.drawImage(cv, 0, 0, 210, 186);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75; ctx.drawImage(small, 0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    if (C && d.form > 0.5 && !(cv.clientWidth > 0 && cv.clientWidth < 520)) { const o = (d.form - 0.5)*2; ctx.font = "500 19px 'Chakra Petch', sans-serif"; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px'; ctx.lineWidth = 1;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = G.bloom; ctx.drawImage(small, 0, 0, PW, PH); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    if (C && d.form > 0.5 && !(cv.clientWidth > 0 && cv.clientWidth < 520)) { const o = (d.form - 0.5)*2; ctx.setTransform(G.R, 0, 0, G.R, 0, 0); ctx.font = "300 16px 'DM Mono', monospace"; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px'; ctx.lineWidth = 1;
       scene.labels.forEach((l) => { const q = project(C, l.at[0], l.at[1], l.at[2]), ex = q[0] + l.to[0]*0.62, ey = q[1] + l.to[1]*0.62, right = l.to[0] >= 0, w = (ctx.measureText(l.text) || {}).width || l.text.length*13;
         ctx.strokeStyle = 'rgba(191,232,238,' + 0.5*o + ')'; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.lineTo(ex + (right ? w : -w), ey); ctx.stroke();
-        ctx.fillStyle = 'rgba(255,206,160,' + o + ')'; ctx.fillRect(q[0]-3, q[1]-3, 6, 6); ctx.fillStyle = 'rgba(226,246,248,' + 0.9*o + ')'; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(l.text, ex, ey - 8); }); }
+        ctx.fillStyle = 'rgba(255,206,160,' + o + ')'; ctx.fillRect(q[0]-3, q[1]-3, 6, 6); ctx.fillStyle = 'rgba(226,246,248,' + 0.9*o + ')'; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(l.text, ex, ey - 8); }); ctx.setTransform(1, 0, 0, 1, 0, 0); }
   };
   return d;
 }
 
+
+// ---------- the studio as a cinematic still: a vast lit disc, sand dunes, and the product sitting on the crest, all in fine grain ----------
+const DUNE_NAMES = ['PERFUME', 'SNEAKER', 'HANDBAG', 'WATCH', 'RING', 'HEADPHONES', 'SKINCARE'];
+// each product gets its own campaign world; the product stands where that world sets it (x, and y as a share of the frame height)
+const DUNE_WORLDS = [['MOON DUNE', 0.55, 0.76], ['SUN SHAFT', 0.62, 0.7], ['ARCADE', 0.52, 0.8], ['ECLIPSE SEA', 0.5, 0.74], ['SILK', 0.5, 0.765], ['SOUND FIELD', 0.5, 0.78], ['STILL WATER', 0.5, 0.76]];
+const DUNE_VS = 'attribute vec2 aQ; void main(){ gl_Position = vec4(aQ, 0.0, 1.0); }';
+const DUNE_FS = `precision highp float;
+uniform vec2 uRes; uniform float uT, uFade, uMix, uWa, uWb; uniform vec2 uTilt; uniform sampler2D uProd;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y)*p3.z); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+ return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y); }
+float sq(float x){ return x*x; }
+float segd(vec2 p, vec2 a, vec2 b, out float h){ vec2 pa = p - a, ba = b - a; h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h); }
+float rect(vec2 p, vec2 lo, vec2 hi){ return step(lo.x, p.x)*step(p.x, hi.x)*step(lo.y, p.y)*step(p.y, hi.y); }
+// a soft contact shadow under the product
+float shade(vec2 q, vec2 an, float w){ return 1.0 - 0.5*exp(-sq((q.x - an.x)/w) - sq((q.y - an.y - 0.012)/0.022)); }
+vec3 TEAL = vec3(0.8, 0.95, 0.96), WARM = vec3(1.0, 0.86, 0.7), ROSE = vec3(1.0, 0.85, 0.8), AQUA = vec3(0.72, 0.95, 1.0);
+
+// 0 · moon over dunes
+float w0(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float yP = A*0.76; vec2 qw = q - tl*vec2(0.006, 0.004), qb = q - tl*vec2(0.014, 0.006), qa = q - tl*vec2(0.024, 0.009), qc = q - tl*vec2(0.04, 0.012);
+ vec2 c = vec2(0.6, yP - 0.42); float r = 0.5, d = length(qw - c);
+ float lum = 0.02 + 0.17*exp(-max(d - r, 0.0)/0.1) + 0.05*exp(-sq((d - r*1.2)/0.06))*smoothstep(0.7, 0.2, qw.x);
+ float inD = 1.0 - smoothstep(r - 0.002, r + 0.002, d);
+ float disc = (1.02 - 0.24*smoothstep(c.y - r*0.7, c.y + r*0.95, qw.y) - 0.1*smoothstep(c.x - r*0.5, c.x + r, qw.x))*(1.0 + 0.035*sin(t*0.35));
+ disc += 0.04*(vnoise(qw*6.0 + vec2(t*0.02, 0.0)) - 0.5);
+ lum = mix(lum, disc, inD) + 0.16*exp(-max(d - r, 0.0)/0.02)*(1.0 - inD);
+ float glowY = exp(-abs(q.y - yP)/0.05)*smoothstep(0.05, 0.4, q.x)*smoothstep(1.2, 0.8, q.x);
+ float yB = yP - 0.05 + 0.18*smoothstep(-0.05, 0.5, qb.x), yA = yP + 0.012*min(sq((qa.x - 0.55)/0.14), 3.0) + 0.15*smoothstep(0.47, 0.27, qa.x) + 0.07*smoothstep(0.68, 1.05, qa.x), yC = yP + 0.17 - 0.035*qc.x + 0.05*sq(qc.x - 0.25);
+ float rip = 0.5 + 0.5*sin(q.y*170.0 + q.x*22.0 + vnoise(q*vec2(9.0, 26.0))*6.0);
+ if (qb.y > yB) { float dd = qb.y - yB; lum = 0.26 + 0.38*exp(-dd/0.016) + 0.1*smoothstep(0.0, 0.6, qb.x) - 0.1*smoothstep(0.0, 0.25, dd) + 0.035*(rip - 0.5); }
+ float sandTop = 0.0;
+ if (qa.y > yA) { float dd = qa.y - yA; lum = 0.32 + 0.6*exp(-dd/0.01) + 0.16*smoothstep(0.3, 1.0, qa.x)*exp(-dd/0.08) - 0.12*smoothstep(0.0, 0.2, dd) + 0.04*(rip - 0.5); lum *= shade(qa, vec2(0.55, yP), 0.11); sandTop = 1.0; }
+ if (qc.y > yC) { float dd = qc.y - yC; lum = 0.17 + 0.42*exp(-dd/0.006) + 0.08*exp(-dd/0.05) - 0.06*smoothstep(0.0, 0.15, dd);
+  float y2 = dd - 0.05 - 0.02*qc.x; if (y2 > 0.0) lum = 0.035 + 0.28*exp(-y2/0.005) + 0.03*qc.x; }
+ lum += 0.1*glowY*(1.0 - sandTop*0.5);
+ float yw = yA - qa.y; if (yw > -0.004 && qa.x > 0.45) { float k = exp(-max(yw, 0.0)/0.03)*smoothstep(0.45, 0.7, qa.x);
+  float s = vnoise(vec2((qa.x - t*0.06)*55.0, yw*140.0 + sin(qa.x*30.0 + t*0.5)*1.5)); lum += 0.38*k*smoothstep(0.55, 0.9, s); }
+ tc = mix(TEAL, WARM, clamp(0.85*exp(-(sq(q.x - 0.55) + sq(q.y - yP + 0.1)*1.6)/0.07) + 0.25*glowY, 0.0, 1.0));
+ return lum;
+}
+// 1 · brutalist steps under a shaft of sun
+float w1(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float yP = A*0.7; vec2 qw = q - tl*vec2(0.008, 0.004), qs = q - tl*vec2(0.03, 0.01);
+ float lum = 0.06 + 0.07*(1.0 - qw.y/A) + 0.03*vnoise(qw*vec2(3.0, 40.0));
+ vec2 lo = vec2(0.07, A*0.07), hi = vec2(0.33, A*0.44); float por = rect(qw, lo, hi);
+ vec2 cl = clamp(qw, lo, hi); float dp = length(qw - cl);
+ lum += 0.14*exp(-dp/0.07)*(1.0 - por); lum = mix(lum, 0.95 - 0.2*(qw.y - lo.y)/(hi.y - lo.y), por);
+ if (por > 0.5 && abs(qw.x - 0.2) < 0.004) lum = 0.1;
+ float h; float db = segd(qw, vec2(0.2, A*0.3), vec2(0.8, yP + 0.08), h), bw = 0.05 + 0.13*h, beam = exp(-sq(db/bw))*(1.0 - 0.35*h)*(1.0 - por);
+ lum += 0.3*beam; float dust = step(0.985, vnoise(q*260.0 + vec2(t*0.9, -t*0.35)))*beam; lum += 0.6*dust;
+ float stepX = 0.46, s = qs.x >= stepX ? yP : yP + 0.05*ceil((stepX - qs.x)/0.085);
+ if (qs.y > s) { float dd = qs.y - s; float lit = smoothstep(0.0, 0.3, beam) + 0.15;
+  float riser = qs.x < stepX ? 1.0 - fract((stepX - qs.x)/0.085) : 0.0;
+  lum = dd < 0.014 ? 0.5 + 0.4*lit : 0.2 + 0.1*smoothstep(0.0, 1.0, qs.x) + 0.18*lit*exp(-dd/0.06) - 0.08*riser;
+  if (qs.x < stepX && fract((stepX - qs.x)/0.085) < 0.04) lum += 0.18*(1.0 - smoothstep(0.0, 0.02, dd));
+  if (qs.x >= stepX) lum *= shade(qs, vec2(0.62, yP), 0.12); }
+ tc = mix(vec3(0.85, 0.92, 0.92), WARM, clamp(beam*1.2 + por*0.4, 0.0, 1.0));
+ return lum;
+}
+// 2 · a metaphysical arcade, long light across the floor
+float arch(vec2 p, float cx, float top, float w, float bot){ float r = w*0.5; return step(abs(p.x - cx), r)*step(top + r, p.y)*step(p.y, bot) + step(length(p - vec2(cx, top + r)), r)*step(p.y, top + r); }
+float w2(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float fl = A*0.66; vec2 qw = q - tl*vec2(0.01, 0.004), qf = q - tl*vec2(0.03, 0.01);
+ float lum = 0.2 + 0.08*(qw.y/A), inA = 0.0;
+ for (int i = 0; i < 3; i++) { float cx = 0.18 + float(i)*0.32; inA = max(inA, arch(qw, cx, A*0.16, 0.2, fl)); }
+ float sky = 0.95 - 0.25*smoothstep(A*0.1, fl, qw.y) + 0.03*sin(qw.y*40.0 + t*0.2);
+ lum = mix(lum, sky, inA); lum += 0.05*exp(-abs(qw.y - fl)/0.01);
+ float strip = 0.0;
+ if (qf.y > fl) { float dz = qf.y - fl; float xs = qf.x + dz*1.5; float lit = 0.0;
+  for (int i = 0; i < 3; i++) { float cx = 0.18 + float(i)*0.32; lit = max(lit, smoothstep(0.105, 0.09, abs(xs - cx))); }
+  strip = lit; lum = 0.1 + 0.5*lit*(1.0 - 0.35*dz/(A - fl)) + 0.04*(1.0 - dz/(A - fl));
+  lum *= shade(qf, vec2(0.52, A*0.8), 0.1);
+  vec2 sc = vec2(0.17, A*0.84); float sr = 0.065, ds = length(qf - sc);
+  if (ds < sr) { vec3 n = vec3((qf - sc)/sr, 0.0); n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy))); lum = 0.06 + 0.75*max(0.0, dot(n, normalize(vec3(-0.6, -0.5, 0.6)))); }
+  else lum *= 1.0 - 0.45*exp(-sq((qf.y - sc.y - sr*0.9)/0.014) - sq((qf.x - sc.x - 0.06)/0.08)); }
+ tc = mix(vec3(0.9, 0.93, 0.9), WARM, clamp(inA*0.7 + strip*0.8, 0.0, 1.0));
+ return lum;
+}
+// 3 · an eclipse over still water
+float w3(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float hz = A*0.6; vec2 qw = q - tl*vec2(0.006, 0.004), qr = q - tl*vec2(0.03, 0.01);
+ vec2 c = vec2(0.5, A*0.3); float R = 0.15, d = length(qw - c);
+ float lum = 0.03 + 0.09*exp(-abs(qw.y - hz)/0.12);
+ float ang = atan(qw.y - c.y, qw.x - c.x);
+ lum += (0.95*exp(-sq((d - R)/0.006)) + 0.3*exp(-max(d - R, 0.0)/0.07)*(0.8 + 0.2*sin(ang*7.0 + t*0.1)))*step(R*0.97, d);
+ lum += 0.9*exp(-(sq(qw.x - c.x - R*0.7) + sq(qw.y - c.y + R*0.72))/0.0004);
+ if (q.y > hz) { float dz = q.y - hz; float rx = q.x + 0.012*sin(q.y*140.0 + t*0.9)*dz*6.0;
+  float col = exp(-sq((rx - 0.5)/(0.03 + dz*0.18)))*(0.55 + 0.45*sin(q.y*320.0 - t*1.2 + vnoise(q*30.0)*3.0));
+  lum = 0.05 + 0.75*col*exp(-dz/0.5) + 0.35*exp(-dz/0.004); }
+ float yr = A*0.74 + 0.9*sq(qr.x - 0.5) + 0.02*vnoise(vec2(qr.x*18.0, 1.0));
+ float wl = A*0.86, hw = 0.2 + 0.09*smoothstep(yr, wl, qr.y);
+ if (abs(qr.x - 0.5) < hw && qr.y > yr && qr.y < wl) { float dd = qr.y - yr;
+  lum = 0.08 + 0.5*exp(-dd/0.008) + 0.12*vnoise(qr*vec2(60.0, 120.0)) + 0.1*smoothstep(0.35, 0.7, qr.x)*exp(-dd/0.06); lum *= shade(qr, vec2(0.5, A*0.74), 0.1); }
+ if (abs(q.y - wl) < 0.003 && abs(q.x - 0.5) < hw + 0.03) lum += 0.35;
+ tc = mix(TEAL, vec3(1.0, 0.95, 0.88), clamp(exp(-sq(d - R)/0.004), 0.0, 1.0));
+ return lum;
+}
+// 4 · silk folds under a spotlight, a round plinth
+float w4(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ vec2 qw = q - tl*vec2(0.012, 0.006), qp = q - tl*vec2(0.03, 0.01);
+ float u = qw.x*15.0 + sin(qw.y*3.2 + qw.x*2.0 + t*0.15)*2.4 + qw.y*5.0, v = sin(u + sin(qw.y*2.3 - qw.x*3.1 + t*0.07)*2.0), sh = 0.5 + 0.5*v;
+ float lum = (0.1 + 0.62*pow(sh, 1.8) + 0.35*pow(sh, 12.0))*(0.5 + 0.75*exp(-(sq(qw.x - 0.5) + sq(qw.y - A*0.45))/0.3));
+ vec2 pc = vec2(0.5, A*0.765); float rx = 0.2, ry = 0.035, e = sq((qp.x - pc.x)/rx) + sq((qp.y - pc.y)/ry);
+ float side = step(abs(qp.x - pc.x), rx)*step(pc.y, qp.y)*step(qp.y, pc.y + A*0.13);
+ if (side > 0.5) { float k = (qp.x - pc.x)/rx; lum = 0.1 + 0.25*sqrt(max(0.0, 1.0 - k*k))*(0.6 - 0.4*k) + 0.3*exp(-sq((k + 0.55)/0.06)); }
+ if (e < 1.0) { lum = 0.48 + 0.25*(1.0 - e) + 0.3*exp(-sq((1.0 - e)/0.08)); lum *= shade(qp, vec2(0.5, pc.y - 0.006), 0.09); }
+ tc = mix(ROSE, WARM, clamp(sh*0.6, 0.0, 1.0));
+ return lum;
+}
+// 5 · a field of sound: rings travelling out across a dark floor, a planet rising
+float w5(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float hz = A*0.55; vec2 qw = q - tl*vec2(0.006, 0.004), qf = q - tl*vec2(0.03, 0.01);
+ float lum = 0.03 + 0.08*exp(-abs(qw.y - hz)/0.06);
+ vec2 pc = vec2(0.26, A*0.28); float pr = 0.17, dp = length(qw - pc);
+ if (dp < pr) { vec3 n = vec3((qw - pc)/pr, 0.0); n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy))); lum = 0.04 + 0.8*pow(max(0.0, dot(n, normalize(vec3(0.75, -0.25, 0.55)))), 1.4) + 0.04*vnoise(qw*40.0); }
+ else lum += 0.12*exp(-(dp - pr)/0.03);
+ float ring = 0.0;
+ if (qf.y > hz) { vec2 an = vec2(0.5, A*0.78); float e = length(vec2(qf.x - an.x, (qf.y - an.y)*3.4));
+  ring = pow(0.5 + 0.5*cos(e*75.0 - t*2.2), 10.0)*exp(-e*2.0);
+  lum = 0.04 + 0.05*smoothstep(hz, A, qf.y) + 0.55*ring + 0.2*exp(-(qf.y - hz)/0.004);
+  lum *= shade(qf, an, 0.11); }
+ tc = mix(TEAL, AQUA, clamp(ring*2.0, 0.0, 1.0));
+ return lum;
+}
+// 6 · a tall window over still water, a stepping stone
+float w6(vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ float hz = A*0.6; vec2 qw = q - tl*vec2(0.008, 0.004), qs = q - tl*vec2(0.03, 0.01);
+ vec2 lo = vec2(0.33, A*0.06), hi = vec2(0.67, A*0.5);
+ float win = rect(qw, lo, hi)*(1.0 - step(abs(qw.x - 0.5), 0.004))*(1.0 - step(abs(qw.y - A*0.3), 0.004));
+ float lum = 0.07 + 0.16*exp(-length(qw - clamp(qw, lo, hi))/0.09);
+ lum = mix(lum, 0.92 - 0.18*(qw.y - lo.y)/(hi.y - lo.y), win);
+ if (q.y > hz) { float dz = q.y - hz; vec2 m = vec2(q.x + 0.01*sin(q.y*110.0 + t*0.8)*dz*7.0, 2.0*hz - q.y);
+  float rw = rect(m, lo, hi)*(1.0 - step(abs(m.x - 0.5), 0.006));
+  lum = 0.05 + 0.55*rw*exp(-dz/0.45)*(0.7 + 0.3*sin(q.y*260.0 + t)) + 0.08*vnoise(vec2(q.x*30.0, q.y*90.0 - t*0.4))*exp(-dz/0.3);
+  vec2 an = vec2(0.5, A*0.76); float e = length(vec2(q.x - an.x, (q.y - an.y)*4.0));
+  lum += 0.25*pow(0.5 + 0.5*cos(e*60.0 - t*1.4), 8.0)*exp(-e*3.0)*step(0.15, e); }
+ vec2 sc = vec2(0.5, A*0.76); float es = sq((qs.x - sc.x)/0.15) + sq((qs.y - sc.y)/0.03);
+ if (es < 1.0) lum = (0.3 + 0.3*(1.0 - es))*shade(qs, sc, 0.09);
+ else if (abs(qs.x - sc.x) < 0.15*sqrt(max(0.0, 1.0 - sq((qs.y - sc.y - 0.04)/0.05))) && qs.y > sc.y && qs.y < sc.y + 0.06) lum = 0.07 + 0.2*exp(-(qs.y - sc.y)/0.01);
+ tc = mix(AQUA, vec3(0.95, 0.97, 0.95), win);
+ return lum;
+}
+float world(float w, vec2 q, float A, float t, vec2 tl, out vec3 tc){
+ if (w < 0.5) return w0(q, A, t, tl, tc); if (w < 1.5) return w1(q, A, t, tl, tc); if (w < 2.5) return w2(q, A, t, tl, tc);
+ if (w < 3.5) return w3(q, A, t, tl, tc); if (w < 4.5) return w4(q, A, t, tl, tc); if (w < 5.5) return w5(q, A, t, tl, tc); return w6(q, A, t, tl, tc); }
+void main(){
+ vec2 fc = gl_FragCoord.xy, q = vec2(fc.x/uRes.x, (uRes.y - fc.y)/uRes.x); float A = uRes.y/uRes.x, t = uT;
+ vec3 tc; float lum = world(uWa, q, A, t, uTilt, tc);
+ // a sand storm sweeps the next campaign world in from the left
+ if (uMix > 0.0) { float f = uMix*1.6 - 0.3, g = q.x*0.85 + (1.0 - q.y/A)*0.15 + (vnoise(q*vec2(6.0, 14.0)) - 0.5)*0.3;
+  vec3 tb; float lb = world(uWb, q, A, t, uTilt, tb); float k = smoothstep(f + 0.09, f - 0.09, g), pick = step(hash12(fc + 13.7), k);
+  lum = mix(lum, lb, pick); tc = mix(tc, tb, pick);
+  float edge = exp(-sq((g - f)/0.07)); lum = mix(lum, lum*0.6 + 0.3*smoothstep(0.5, 0.9, vnoise(vec2(q.x*40.0 - t*2.5, q.y*160.0))), edge*0.6); }
+ vec2 pu = vec2(fc.x/uRes.x, fc.y/uRes.y), px = 1.0/(uRes*0.5);
+ vec4 P = texture2D(uProd, pu)*0.4 + (texture2D(uProd, pu + vec2(px.x, 0.0)) + texture2D(uProd, pu - vec2(px.x, 0.0)) + texture2D(uProd, pu + vec2(0.0, px.y)) + texture2D(uProd, pu - vec2(0.0, px.y)))*0.15;
+ float cov = smoothstep(0.15, 0.85, P.g); lum = mix(lum, P.r/max(P.g, 0.001), cov);
+ // fine grain: each device pixel is one grain, lit with a chance set by the light there
+ float L1 = clamp(lum, 0.0, 1.0), dens = pow(L1, 1.7)*0.97, h = hash12(fc), h2 = hash12(fc + 71.3);
+ vec3 bg = vec3(0.01, 0.034, 0.04) + tc*(L1*L1*L1*0.5 + L1*0.04);
+ vec3 col = h < dens ? tc*(0.8 + 0.2*h2)*(0.72 + 0.36*L1) : bg;
+ if (h2 > 0.9992 && lum < 0.2) col = tc*0.75;
+ vec2 v = vec2(q.x - 0.5, (q.y - A*0.5)/A); col *= 1.0 - 0.5*smoothstep(0.3, 0.75, length(v)*1.2);
+ gl_FragColor = vec4(col*uFade, 1.0);
+}`;
+const PT_VS = `attribute vec3 aP; attribute vec2 aL; uniform vec2 uView; uniform float uPt; varying float vL;
+void main(){ vL = aL.x; gl_Position = vec4(aP.x/uView.x*2.0 - 1.0, 1.0 - aP.y/uView.y*2.0, 0.5 - aP.z*0.3, 1.0); gl_PointSize = uPt*aL.y; }`;
+const PT_FS = `precision mediump float; varying float vL; void main(){ vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; gl_FragColor = vec4(vL, 1.0, 0.0, 1.0); }`;
+function makeDune(cv, tx) {
+  const gl = cv.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true }); if (!gl) return null;   // not opaque: an opaque canvas lets the compositor skip the layer behind it, which glitched on narrow screens
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; };
+  const link = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.warn(gl.getProgramInfoLog(p)); return p; };
+  const fullP = link(DUNE_VS, DUNE_FS), ptP = link(PT_VS, PT_FS);
+  const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const pts = gl.createBuffer(), tex = gl.createTexture(), fbo = gl.createFramebuffer(), depth = gl.createRenderbuffer();
+  const U = (p, n) => gl.getUniformLocation(p, n);
+  const uRes = U(fullP, 'uRes'), uT = U(fullP, 'uT'), uFade = U(fullP, 'uFade'), uTilt = U(fullP, 'uTilt'), uProd = U(fullP, 'uProd'), uMix = U(fullP, 'uMix'), uWa = U(fullP, 'uWa'), uWb = U(fullP, 'uWb'), uView = U(ptP, 'uView'), uPt = U(ptP, 'uPt');
+  const aQ = gl.getAttribLocation(fullP, 'aQ'), aP = gl.getAttribLocation(ptP, 'aP'), aL = gl.getAttribLocation(ptP, 'aL');
+  // seven products, each as a dense cloud of grains
+  const PER = 15000, bank = PRODUCTS.map((f, i) => bag(301 + i, PER, f)), seeds = Array.from({ length: PER }, (_, i) => [(i*0.618034) % 1, Math.sin(i*12.9898)*0.5 + 0.5, Math.cos(i*4.1414)*0.5 + 0.5]);
+  const buf = new Float32Array(PER*2*5);
+  const d = { cv, tx, on: false, fade: 0, mouse: null, tilt: [0, 0], age: 0, w: 0, h: 0 };
+  const fit = () => { const k = Math.min(2, window.devicePixelRatio || 1), w = Math.round((cv.clientWidth || 480)*k), h = Math.round((cv.clientHeight || 720)*k); if (w === d.w && h === d.h) return; d.w = w; d.h = h; cv.width = w; cv.height = h;
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w >> 1, h >> 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w >> 1, h >> 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (tx) { tx.width = w; tx.height = h; } };
+  const HOLD = 420, CHANGE = 180, LONG = HOLD + CHANGE;
+  d.draw = (t, still) => {
+    fit(); const W2 = d.w >> 1, H2 = d.h >> 1, fw = d.w/2; d.age++;
+    d.fade += ((d.on ? 1 : 0) - d.fade)*(still ? 1 : 0.06); if (d.fade < 0.004 && !d.on) return;
+    const m = d.mouse; d.tilt[0] += ((m ? m[0] - 0.5 : 0) - d.tilt[0])*0.04; d.tilt[1] += ((m ? m[1] - 0.5 : 0) - d.tilt[1])*0.04;
+    // which product, and how far through the change to the next one
+    const age = still ? 0 : d.age, k = Math.floor(age/LONG), ph = age - k*LONG, u = ph < HOLD ? 0 : (ph - HOLD)/CHANGE, A = bank[k % bank.length], B = bank[(k + 1) % bank.length];
+    const yaw = 0.5 + (still ? 0 : t*0.0045), pitch = 0.16 + d.tilt[1]*0.08, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const Ar = H2/W2, wa = k % bank.length, wb = (k + 1) % bank.length, anc = (w) => [(DUNE_WORLDS[w][1] - d.tilt[0]*0.03)*W2, (DUNE_WORLDS[w][2]*Ar - d.tilt[1]*0.01 + 0.004)*W2];
+    const PA = anc(wa), PB2 = anc(wb); let ax = 0, ay = 0; const scale = W2*0.38, Lf = [0.45, 0.55, 0.7];
+    let o = 0;
+    const put = (p, lift, dir, i) => { let x = p.x, y = p.y - 1.02, z = p.z;
+      if (lift) { const s = seeds[i]; x += dir*lift*lift*(0.9 + s[0]*0.8); y += lift*(0.12 + s[1]*0.3) - lift*lift*0.1 + Math.sin(lift*6 + i)*0.03*lift; z += (s[2] - 0.5)*lift*0.4; }
+      const xr = x*cy + z*sy, zr = -x*sy + z*cy, yy = y*cp - zr*sp, zz = y*sp + zr*cp, f = 4/(4 - zz);
+      let L = 0.5;
+      if (p.n) { const n = p.n, nx = n[0]*cy + n[2]*sy, nz0 = -n[0]*sy + n[2]*cy, ny = n[1]*cp - nz0*sp, nz = n[1]*sp + nz0*cp, rim = Math.pow(1 - Math.min(1, Math.abs(nz)), 2.2);
+        L = 0.07 + 0.34*Math.max(0, nx*Lf[0] + ny*Lf[1] + nz*Lf[2]) + 1.1*rim*(0.55 + 0.45*ny); }
+      const fly = Math.min(1, Math.abs(lift)*3); L = L + (0.1 - L)*fly;   // grains in flight thin out to single specks, dark against the light like backlit dust
+      buf[o++] = ax + xr*scale*f; buf[o++] = ay - yy*scale*f; buf[o++] = zz; buf[o++] = L; buf[o++] = 1 - 0.62*fly; };
+    for (let i = 0; i < PER; i++) {
+      const dl = seeds[i][0]*0.4, v = Math.max(0, Math.min(1, (u*1.4 - dl)/0.6));
+      const e = v*v*(3 - 2*v);
+      if (v < 1 && seeds[i][1] > e*0.9) { ax = PA[0]; ay = PA[1]; put(A[i], e, 1, i); }          // the old product blows away to the right as sand
+      if (v > 0 && seeds[i][1] < e*1.1) { ax = PB2[0]; ay = PB2[1]; put(B[i], 1 - e, -0.7, i); }   // the new one gathers out of drifting sand
+    }
+    // splats into the half-size buffer: light in red, coverage in green, nearest grain wins
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, W2, H2); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.useProgram(ptP); gl.uniform2f(uView, W2, H2);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pts); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, o), gl.DYNAMIC_DRAW);
+    gl.uniform1f(uPt, Math.max(2, 3.6*W2/480)); gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(aL); gl.vertexAttribPointer(aL, 2, gl.FLOAT, false, 20, 12);
+    gl.drawArrays(gl.POINTS, 0, o/5); gl.disableVertexAttribArray(aP); gl.disableVertexAttribArray(aL); gl.disable(gl.DEPTH_TEST);
+    // the whole frame
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, d.w, d.h); gl.useProgram(fullP);
+    gl.uniform2f(uRes, d.w, d.h); gl.uniform1f(uT, still ? 0 : t/60); gl.uniform1f(uFade, d.fade); gl.uniform2f(uTilt, d.tilt[0], d.tilt[1]); gl.uniform1f(uWa, wa); gl.uniform1f(uWb, wb); gl.uniform1f(uMix, Math.max(0, Math.min(1, u*1.15 - 0.05)));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(uProd, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(aQ); gl.vertexAttribPointer(aQ, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disableVertexAttribArray(aQ);
+    // film-style captions
+    const tx = d.tx; if (tx) { if (tx.width !== d.w || tx.height !== d.h) { tx.width = d.w; tx.height = d.h; } const c2 = tx.getContext('2d'), sc = Math.min(2, window.devicePixelRatio || 1); c2.clearRect(0, 0, tx.width, tx.height); c2.globalAlpha = d.fade;
+      c2.font = (300*1) + ' ' + Math.round(10.5*sc) + "px 'DM Mono', monospace"; if ('letterSpacing' in c2) c2.letterSpacing = Math.round(1.6*sc) + 'px'; c2.fillStyle = 'rgba(214,236,238,0.78)'; c2.textBaseline = 'alphabetic';
+      const pad = 22*sc, n = (u > 0.5 ? k + 1 : k) % bank.length, secs = Math.floor(age/60), fr = age % 60;
+      c2.textAlign = 'left'; const narrowCap = d.w/sc < 520; if (!narrowCap) c2.fillText('( AI STILL LIFE )', pad, pad + 10*sc); c2.fillText(String(n + 1).padStart(2, '0') + ' / ' + String(bank.length).padStart(2, '0') + '   ' + DUNE_NAMES[n], pad, d.h - pad);
+      c2.textAlign = 'right'; if (narrowCap) c2.textAlign = 'left'; c2.fillText('CAMPAIGN WORLD · ' + DUNE_WORLDS[n][0], narrowCap ? pad : d.w - pad, pad + 10*sc); c2.textAlign = 'right'; c2.fillText('00:' + String(Math.floor(secs/60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0') + ':' + String(Math.floor(fr/2.5)).padStart(2, '0'), d.w - pad, d.h - pad);
+      c2.globalAlpha = 1; }
+  };
+  if (window.__obsDebug) window.__obsDebug.dune = d;
+  return d;
+}
+makeMorph.dune = makeDune;
 return makeMorph; })();
 class Component extends DCLogic {
  renderVals() {
@@ -595,15 +839,18 @@ class Component extends DCLogic {
      Object.keys(this.dots).forEach((k) => { this.dots[k].mouse = at(this.dots[k].cv, e); });
     }
    };
-   const pick = (n) => { const m = this.holo; if (!m) return; if (m.active !== n) { m.active = n; m.grains.forEach((p) => { p.lock = false; }); m.form = 0; m.age = 0; } if (this.still) m.draw(0, true); this.setState({ on: n }); };
+   const pick = (n) => { const m = this.holo; if (this.dune) { this.dune.on = n <= 0; if (this.still) this.dune.draw(0, true); } if (!m) return; if (m.active !== n) { m.active = n; m.grains.forEach((p) => { p.lock = false; }); m.form = 0; m.age = 0; } if (this.still) m.draw(0, true); this.setState({ on: n }); };
    [0,1,2].forEach((n) => { this.api['pick' + n] = () => pick(n); });
+   this.api.duneRef = (el) => { if (!el || (this.dune && this.dune.cv === el)) return; this.dune = holo.dune(el, this.duneTx || null); if (this.dune) { this.dune.on = !this.holo || this.holo.active <= 0; this.dune.draw(0, true); } };
+   this.api.duneTxRef = (el) => { if (!el) return; this.duneTx = el; if (this.dune) this.dune.tx = el; };
    this.api.holoRef = (el) => { if (!el || (this.holo && this.holo.cv === el)) return; this.holo = holo(el); this.seen = true; if (typeof IntersectionObserver === 'function') new IntersectionObserver((list) => { const e = list[list.length-1]; this.seen = e.isIntersecting; if (e.intersectionRatio >= 0.34) { if (this.holo.active < 0) pick(0); } else if (!e.isIntersecting && this.holo.active >= 0) pick(-1); }, { threshold: [0, 0.35] }).observe(el); else setTimeout(() => pick(0), 0); this.start(); this.holo.draw(0, this.still); };
-   this.api.holoMove = (e) => { const m = this.holo; if (!m || this.still) return; const r = m.cv.getBoundingClientRect(); m.mouse = [(e.clientX - r.left)*m.cv.width/(r.width || 1), (e.clientY - r.top)*m.cv.height/(r.height || 1)]; if (m.active < 0) pick(0); };
-   this.api.holoOut = () => { if (this.holo) this.holo.mouse = null; };
+   this.api.holoMove = (e) => { const m = this.holo; if (!m || this.still) return; const r = m.cv.getBoundingClientRect(); const k = Math.min(r.width/m.cv.width, r.height/m.cv.height) || 1; m.mouse = [(e.clientX - r.left - (r.width - m.cv.width*k)/2)/k, (e.clientY - r.top - (r.height - m.cv.height*k)/2)/k]; if (this.dune) this.dune.mouse = [(e.clientX - r.left)/(r.width || 1), (e.clientY - r.top)/(r.height || 1)]; if (m.active < 0) pick(0); };
+   this.api.holoOut = () => { if (this.holo) this.holo.mouse = null; if (this.dune) this.dune.mouse = null; };
    this.api.holoLeave = () => { if (this.holo) this.holo.mouse = null; };
   }
   const on = this.state && this.state.on !== undefined ? this.state.on : -1, out = Object.assign({}, this.api);
   out.logoW = this.props.logoSize ?? 150; out.pace = this.props.breathSeconds ?? 10; out.depth = this.props.breathStrength ?? 0.5; out.tagAlign = this.props.taglineAlign ?? 'center'; out.tagFlex = { left: 'flex-start', right: 'flex-end' }[out.tagAlign] || 'center'; out.tagX = this.props.taglineX ?? 0; out.tagY = this.props.taglineY ?? 0;
+  out.duneOp = on <= 0 ? 1 : 0;
   [0,1,2].forEach((n) => { out['op' + n] = n === on ? 1 : on < 0 ? 0.85 : 0.5; out['sel' + n] = n === on; out['pad' + n] = n === 2 ? '12px' : '16px'; });
   return out;
  }
@@ -611,7 +858,7 @@ class Component extends DCLogic {
   this.still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (this.raf || this.still) return;
   this.t = 0;
-  const tick = () => { this.t++; if (this.gl && this.t % 2 === 1) this.gl.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); this.raf = requestAnimationFrame(tick); };
+  const tick = () => { this.t++; if (this.gl && this.t % 2 === 1) this.gl.draw(this.t); if (this.ring && this.t % 3 === 1) this.ring.draw(this.t, null); if (this.t % 2 === 0) Object.keys(this.dots).forEach((k) => this.dots[k].draw(this.t)); if (this.holo && this.seen) this.holo.draw(this.t); if (this.dune && this.seen) this.dune.draw(this.t); this.raf = requestAnimationFrame(tick); };
   this.raf = requestAnimationFrame(tick);
  }
  componentWillUnmount() { cancelAnimationFrame(this.raf); this.raf = null; }

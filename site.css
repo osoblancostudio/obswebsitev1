@@ -15,8 +15,12 @@ img{max-width:100%}
 .home section.hero>canvas{--slot:clamp(170px,calc(100svh - 400px),365px);height:calc(var(--slot) + 320px)!important;margin:-160px 0!important}
 .home .hero-copy .headline{font-size:clamp(46px,10svh,72px)!important}
 .home #services{width:100%!important;max-width:1280px;height:auto!important;min-height:687px;margin:0 auto}
-.home #work{flex:1 1 0!important;width:auto!important;min-width:0;max-width:740px}
-.home #work canvas{width:100%!important;height:auto!important;aspect-ratio:1050/930}
+.home #services{max-width:none!important;padding:0 40px!important;justify-content:space-between;gap:6vw!important}
+/* the demo frame takes about half the screen, aligned to the same 40px edge as the hero */
+.home #work{flex:none!important;width:calc(50vw - 40px)!important;height:clamp(560px,88svh,900px)}
+.home #services>div:last-child{flex:1 1 auto!important;max-width:460px!important;margin-right:auto}
+.home #work canvas.dune,.home #work canvas.dunetx{border-radius:14px}
+.home #work canvas{width:100%!important;height:100%!important;object-fit:contain}
 .home #areas{width:100%!important;max-width:1280px;height:auto!important;min-height:600px;margin:0 auto}
 .home footer{max-width:1280px;margin:0 auto}
 
@@ -29,7 +33,7 @@ img{max-width:100%}
 @media (max-width:960px){
  .home #top>canvas.ringcv{display:none!important}
  .home #services{flex-direction:column;align-items:stretch!important;gap:18px!important;padding:40px 20px!important}
- .home #work{max-width:640px;width:100%!important;margin:0 auto;flex:none!important}
+ .home #work{width:100%!important;height:auto!important;aspect-ratio:4/5;margin:0 auto;flex:none!important}
  .home #services>div:last-child{max-width:640px!important;width:100%;margin:0 auto;flex:none!important}
 }
 
@@ -47,7 +51,7 @@ img{max-width:100%}
  .home .hero-copy .headline{font-size:44px!important}
  .home #areas{padding:48px 20px!important}
  .home #services{padding-top:8px!important}
- .home #work canvas{aspect-ratio:1050/780!important;object-fit:cover}
+ .home #services{padding:8px 20px 40px!important}
  .mika .controls .hint{flex-basis:100%;text-align:center}
  .home .card{height:230px!important;flex-basis:100%!important}
  .home footer{padding:40px 20px 24px!important}
